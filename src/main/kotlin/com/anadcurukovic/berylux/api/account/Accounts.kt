@@ -1,5 +1,7 @@
 package com.anadcurukovic.berylux.api.account
 
+import com.anadcurukovic.berylux.api.sync.SyncKind
+import com.anadcurukovic.berylux.api.sync.SyncLog
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import org.springframework.transaction.annotation.Transactional
@@ -7,10 +9,11 @@ import java.util.UUID
 
 /** Accounts and their profiles in PostgreSQL. */
 @Repository
-class Accounts(private val jdbc: JdbcClient) {
+class Accounts(private val jdbc: JdbcClient, private val sync: SyncLog) {
     /**
-     * Stores the account and its profile together, or neither. A taken email throws Spring's
-     * DuplicateKeyException from the unique key on `users.email`.
+     * Stores the account and its profile together, or neither. The profile goes in the change log
+     * too, for the account's next phone to pull. A taken email throws Spring's DuplicateKeyException
+     * from the unique key on `users.email`.
      */
     @Transactional
     fun create(account: NewAccount, passwordHash: String): UUID {
@@ -33,6 +36,7 @@ class Accounts(private val jdbc: JdbcClient) {
             .param("timeZone", account.timeZone)
             .param("dayStartHour", account.dayStartHour)
             .update()
+        sync.record(id, SyncKind.PROFILE, id.toString())
         return id
     }
 

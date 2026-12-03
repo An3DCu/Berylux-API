@@ -11,8 +11,9 @@ import java.time.Duration
 import java.util.concurrent.TimeUnit
 
 /**
- * How often anyone can try the sign-in routes. Each window is fixed: it starts at the first try and
- * refills all at once when it ends. Where a limit has two windows, a try needs room in both.
+ * How often anyone can try the guarded routes: the sign-in routes per address or email, the
+ * signed-in ones per account. Each window is fixed: it starts at the first try and refills all at
+ * once when it ends. Where a limit has two windows, a try needs room in both.
  */
 // The numbers are the limits themselves; this table is the one place they're named.
 @Suppress("MagicNumber")
@@ -31,6 +32,9 @@ enum class Limit(val windows: List<Pair<Long, Duration>>) {
 
     /** Per account: a stolen access token can't be used to guess the password on the delete route. */
     DELETE_ACCOUNT(listOf(5L to Duration.ofMinutes(15))),
+
+    /** Per account. A phone pulls when it opens and after it pushes. */
+    SYNC_PULL(listOf(60L to Duration.ofMinutes(1))),
     ;
 
     val longestWindow: Duration = windows.maxOf { it.second }

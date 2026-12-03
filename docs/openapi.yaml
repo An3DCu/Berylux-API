@@ -190,6 +190,47 @@ paths:
       summary: "Make an account with the guest's profile, and sign in"
       tags:
       - Accounts
+  /sync:
+    get:
+      operationId: pull
+      parameters:
+      - description: The cursor from the last pull; 0 or left out for everything
+        in: query
+        name: after
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: object
+          description: "A page of changes, the next cursor, and whether more wait"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: '`after` isn''t a whole number of 0 or more'
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: No access token
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Too many pulls for this account; `Retry-After` says how many
+            seconds to wait
+      security:
+      - bearer: []
+      summary: "The player's changes since a cursor, oldest first, 500 at a time"
+      tags:
+      - Sync
 components:
   schemas:
     DeleteAccountRequest:
