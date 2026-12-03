@@ -39,6 +39,7 @@ The full spec is [`docs/openapi.yaml`](docs/openapi.yaml).
 | POST | `/auth/refresh` | No | Trades a refresh token for the next pair; the one sent stops working |
 | POST | `/auth/logout` | Yes | Ends this phone's chain of refresh tokens |
 | DELETE | `/account` | Yes | Deletes the account and everything in it, after the password again |
+| GET | `/sync` | Yes | The player's changes since a cursor, oldest first, 500 at a time |
 
 Every other route answers 401.
 
@@ -56,6 +57,7 @@ Nobody can reach the API without signing in, except where a route is named open.
 - Passwords are hashed with Argon2id: 19 MiB of memory and 2 passes, as OWASP recommends. Only a few hash at once, and a burst of sign-ups can't take all the memory.
 - A request body over 8 KiB is turned away. One without a stated length is cut off at 8 KiB while it's read.
 - Register names each wrong field and never repeats the password.
+- The pull reads only the signed-in player's own rows. A test checks that one player never sees another's.
 - Register says when an email can't be used. Without sending email, it can't keep that secret.
 
 - Access tokens are HS256 JWTs that last 15 minutes. They name the player's id and nothing else.
@@ -65,7 +67,7 @@ Nobody can reach the API without signing in, except where a route is named open.
 - Log in gives the same answer for a wrong password and an unknown email, in the same time.
 - Answers with tokens are never kept by caches.
 
-The sign-in routes are rate limited. Each window starts at the first try, and too many tries answer 429 with `Retry-After` in seconds.
+The sign-in routes are rate limited per address or email, and the signed-in ones per account. Each window starts at the first try, and too many tries answer 429 with `Retry-After` in seconds.
 
 | Route | Per address | Per email or account |
 |---|---|---|
@@ -73,6 +75,7 @@ The sign-in routes are rate limited. Each window starts at the first try, and to
 | `POST /auth/login` | 5 a minute, 20 an hour | 5 tries in 15 minutes, whether or not the email has an account |
 | `POST /auth/refresh` | 10 a minute | — |
 | `DELETE /account` | — | 5 password tries in 15 minutes |
+| `GET /sync` | — | 60 a minute |
 
 The limits are kept in memory, in caches of at most 50,000 addresses or emails each. A flood of new addresses can't fill the memory. The address is the connection's own: behind a reverse proxy, the proxy's forwarded address will have to be trusted first.
 
