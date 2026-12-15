@@ -10,15 +10,18 @@ The server for [Berylux](https://github.com/An3DCu/Berylux): accounts, sync and 
 
 Berylux hands you a few challenges every day and keeps score of the ones you close. The app works fully offline, as a guest. This API is what signing in will add: your cases on every phone you use, and a weekly board to compare Lux with other players who opt in.
 
-The phone stays the source of what you did; the server is the source of what it's worth. Cases get their ids on the phone. They can be made offline and synced later. The server counts Lux from the cases themselves, with the app's rules, and never takes a total from the phone.
+The phone stays the source of what you did. The server is the source of what it's worth. Cases get their ids on the phone. They can be made offline and synced later. The server counts Lux from the cases themselves, with the app's rules, and never takes a total from the phone.
 
-This is a work in progress. Version 0.2 adds accounts: register, log in, refresh, log out and delete, each guarded and rate limited. Sync and the leaderboard come next ([roadmap](#roadmap)).
+This is a work in progress. Version 0.3 adds sync and the weekly board: a pull and a push, each player's Lux, rank and streak counted on the server, and the week's top 50. Google sign-in comes next ([roadmap](#roadmap)).
 
-## Features in api-v0.2
+## Features in api-v0.3
 
 - **Accounts:** register with the guest's profile, log in, log out and delete the account with everything in it.
 - **Tokens:** 15-minute HS256 access tokens and 30-day refresh tokens that work once. A copied refresh token that comes back ends its chain.
-- **Rate limits:** on register, log in, refresh and the delete password, per address and per account.
+- **Sync:** a pull of every change since a cursor, and a push of up to 100 changes, each answered on its own. A batch sent again with its key changes nothing.
+- **Counted on the server:** each player's Lux, rank and streak, from their own cases by the app's rules, with every pull.
+- **Weekly board:** the top 50 players who opted in, in the viewer's week, and your own row.
+- **Rate limits:** on register, log in, refresh, the delete password, sync and the board, per address and per account.
 - **Database:** PostgreSQL, built only through Flyway migrations.
 - **Challenges:** the app's 56 built-in challenges, loaded from the same [`challenges.json`](src/main/resources/seed/challenges.json) with the same ids.
 - **Closed by default:** every route needs a signed-in player unless it's named in [`SecurityConfig`](src/main/kotlin/com/anadcurukovic/berylux/api/security/SecurityConfig.kt).
@@ -32,10 +35,10 @@ The full spec is [`docs/openapi.yaml`](docs/openapi.yaml).
 | Method | Path | Signed in | What it does |
 |---|---|---|---|
 | GET | `/actuator/health` | No | Says UP or DOWN, with no details |
-| GET | `/swagger-ui.html`, `/v3/api-docs` | No | The API docs, only when running locally; 404 anywhere else |
-| POST | `/auth/register` | No | Makes an account with the guest's profile and signs in; a taken email can't be used |
+| GET | `/swagger-ui.html`, `/v3/api-docs` | No | The API docs, only when running locally. 404 anywhere else |
+| POST | `/auth/register` | No | Makes an account with the guest's profile and signs in. A taken email can't be used |
 | POST | `/auth/login` | No | Trades an email and a password for a pair of tokens |
-| POST | `/auth/refresh` | No | Trades a refresh token for the next pair; the one sent stops working |
+| POST | `/auth/refresh` | No | Trades a refresh token for the next pair. The one sent stops working |
 | POST | `/auth/logout` | Yes | Ends this phone's chain of refresh tokens |
 | DELETE | `/account` | Yes | Deletes the account and everything in it, after the password again |
 | GET | `/sync` | Yes | The player's changes since a cursor, oldest first, 500 at a time, with their Lux, rank and streak |
@@ -55,12 +58,12 @@ Nobody can reach the API without signing in, except where a route is named open.
 - There are no default passwords. Compose won't start until `.env` has one.
 - The container runs as a user without root.
 - gitleaks finds nothing in the history.
-- Passwords are hashed with Argon2id: 19 MiB of memory and 2 passes, as OWASP recommends. Only a few hash at once, and a burst of sign-ups can't take all the memory.
+- Passwords are hashed with Argon2id: 19 MiB of memory and 2 passes, the lightest setting OWASP recommends. Only a few hash at once, and a burst of sign-ups can't take all the memory.
 - A request body over 8 KiB is turned away. A push to `/sync` may be up to 64 KiB. Only that exact route and method get the larger limit. One without a stated length is cut off at its limit while it's read.
 - Register names each wrong field and never repeats the password.
 - The pull reads only the signed-in player's own rows. A test checks that one player never sees another's.
 - A push writes only the signed-in player's own rows. A test checks that one player can't change another's.
-- Every pushed change is checked before it's stored. A time more than 5 minutes ahead is refused.
+- Every pushed change is checked before it's stored. A time more than 5 minutes ahead is refused. A waiting start hour may be up to 2 days ahead.
 - A player keeps at most 500 own challenges.
 - A player keeps at most 50,000 cases. Every pull counts the player's numbers from all of them.
 - Only the app's 17 commendations can be stored.
@@ -68,7 +71,7 @@ Nobody can reach the API without signing in, except where a route is named open.
 - The board counts at most the first 5 closes of each game day, one of them daily. A player can't put more on it than the app lets them earn.
 - Register says when an email can't be used. Without sending email, it can't keep that secret.
 
-- Access tokens are HS256 JWTs that last 15 minutes. They name the player's id and nothing else.
+- Access tokens are HS256 JWTs that last 15 minutes. They carry the player's id, and no email or name.
 - The API won't start without a signing secret of at least 32 random bytes.
 - Refresh tokens are 32 random bytes, stored only as their SHA-256, and last 30 days.
 - Each refresh replaces the refresh token. An old one that comes back ends its whole chain, and that phone signs in again.
@@ -237,10 +240,10 @@ The same command CI runs. Testcontainers starts its own PostgreSQL 18 for the te
 | The board orders by when the server stored a close | The phone sets `closed_at`, and a backdated one would win every tie | A close synced late counts as reached late |
 | Ids made on the phone (UUIDs) | A case can be made offline and synced later without renumbering | 16-byte keys instead of 8 |
 | Spring Data JDBC and `JdbcClient` over JPA | Plain tables, and sync needs SQL I can read | More mapping written by hand |
-| The app's `challenges.json`, same ids | A case points at the same challenge on both sides | The file is copied; a change goes in both repos |
+| The app's `challenges.json`, same ids | A case points at the same challenge on both sides | The file is copied. A change goes in both repos |
 | The docs only locally, the spec committed | Nothing extra open in production, and the spec still public | The spec test fails until `-PupdateSpec` is run after a change |
 | Testcontainers with PostgreSQL 18 | Tests run on the same database as Compose, not a stand-in | The tests need Docker |
-| HS256 with one secret, not a key pair | One service signs and checks; nothing else needs to | Another service checking tokens later would need the secret, or a switch to keys |
+| HS256 with one secret, not a key pair | One service signs and checks. Nothing else needs to | Another service checking tokens later would need the secret, or a switch to keys |
 | Refresh tokens that work once, in chains | A copied token shows itself the first time both copies are used | Two refreshes sent at once by one phone sign it out |
 | Rate limits in memory, in fixed windows | No extra service, and every wait can be worked out by hand | A restart resets them, and one server can't share them with another |
 | A register that says an email is taken | Without sending email, there's no honest way to hide it | Register gets the tightest limit: 3 an hour from one address |
@@ -249,6 +252,7 @@ The same command CI runs. Testcontainers starts its own PostgreSQL 18 for the te
 
 - Names on the board aren't checked by anyone. A player sees what another typed.
 - The app signs in, but doesn't sync yet.
+- The server trusts the times and the daily flag a phone sends. A backdated close can lengthen a streak. On the board, the caps bound what it can win.
 - No email verification and no password reset: they need a mail service.
 - Not hosted. It runs on your own machine.
 - The tests need Docker running.
@@ -257,7 +261,7 @@ The same command CI runs. Testcontainers starts its own PostgreSQL 18 for the te
 ## Roadmap
 
 - [x] **api-v0.2 Accounts:** register, log in, refresh, log out and delete account, with the security above.
-- [ ] **api-v0.3 Sync and leaderboard:** pull changes since a cursor, push batched writes, and the weekly board.
+- [x] **api-v0.3 Sync and leaderboard:** pull changes since a cursor, push batched writes, Lux, ranks and streaks on the server, and the weekly board.
 - [ ] **api-v0.4 Google sign-in:** the API checks Google ID tokens.
 
 ## Credits and license

@@ -16,7 +16,7 @@ class V2__Load_challenges : BaseJavaMigration() {
         val insert = "insert into challenges (id, category_id, title, description, difficulty) values (?, ?, ?, ?, ?)"
         context.connection.prepareStatement(insert).use { statement ->
             seed["challenges"].forEach { challenge ->
-                // In the order of the insert's columns; JDBC counts them from 1.
+                // In the order of the insert's columns. JDBC counts them from 1.
                 listOf(
                     challenge["id"].asLong(),
                     challenge["categoryId"].asLong(),

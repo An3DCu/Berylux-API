@@ -115,7 +115,7 @@ class AuthController(
 
     @PostMapping("/refresh")
     @Operation(summary = "Trade a refresh token for the next pair")
-    @ApiResponse(responseCode = "200", description = "A new pair; the refresh token sent stops working")
+    @ApiResponse(responseCode = "200", description = "A new pair. The refresh token sent stops working.")
     @ApiResponse(
         responseCode = "401",
         description = "Unknown, expired, ended or already used: sign in again",

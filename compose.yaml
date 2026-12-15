@@ -1,7 +1,7 @@
 # PostgreSQL, and the API itself under the "app" profile.
 #   docker compose --profile app up --build   runs both
 #   ./gradlew bootRun                         starts only the database (Spring Boot's Compose support)
-# Both answer only on this machine (127.0.0.1); passwords come from .env, never from here.
+# Both answer only on this machine (127.0.0.1). Passwords come from .env, never from here.
 name: berylux-api
 
 services:

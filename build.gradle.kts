@@ -11,7 +11,7 @@ plugins {
 }
 
 group = "com.anadcurukovic.berylux"
-version = "0.2.0"
+version = "0.3.0"
 
 java {
     toolchain.languageVersion = JavaLanguageVersion.of(21)
@@ -38,7 +38,7 @@ dependencies {
     implementation(libs.flyway.database.postgresql)
     runtimeOnly(libs.postgresql)
     runtimeOnly(libs.bouncycastle.bcprov)
-    // bootRun starts compose.yaml's PostgreSQL first; not in tests or in the jar.
+    // bootRun starts compose.yaml's PostgreSQL first. Not in tests or in the jar.
     developmentOnly(libs.spring.boot.docker.compose)
     implementation(libs.jackson.module.kotlin)
     implementation(libs.kotlin.reflect)
@@ -61,7 +61,7 @@ tasks.withType<Test>().configureEach {
     systemProperty("specFile", file("docs/openapi.yaml").absolutePath)
 }
 
-// Locally the API docs are on; anywhere else they're off. The API reads its settings from .env,
+// Locally the API docs are on. Anywhere else they're off. The API reads its settings from .env,
 // as Docker Compose does.
 tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {
     systemProperty("spring.profiles.active", "local")
@@ -74,7 +74,7 @@ tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {
     }
 }
 
-// One jar, the runnable one; the Dockerfile copies it.
+// One jar, the runnable one. The Dockerfile copies it.
 tasks.named<Jar>("jar") { enabled = false }
 
 detekt {

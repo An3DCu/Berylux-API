@@ -146,7 +146,7 @@ class RegisterTest(
     @Test
     fun `a body up to 8 KiB is read, and one byte more is turned away`() {
         val email = freshEmail()
-        // A name long enough to fill the body to the limit; the name is then too long, not the body.
+        // A name long enough to fill the body to the limit. The name is then too long, not the body.
         val shell = body(email, name = "")
         val atLimit = body(email, name = "n".repeat(8 * 1024 - shell.length))
         assertEquals(8 * 1024, atLimit.toByteArray().size)
