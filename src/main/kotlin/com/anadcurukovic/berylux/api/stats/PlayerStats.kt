@@ -6,7 +6,6 @@ import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
-import java.time.ZoneId
 import java.util.UUID
 
 /** The streak as the pull carries it. */
@@ -24,22 +23,25 @@ data class PlayerStats(val lux: Int, val rank: GemRank, val streak: StreakNumber
 /**
  * Counts a player's numbers from their own cases, by the rules the app uses. Lux is replayed in
  * the order things happened: a close at its `closed_at`, a drop at its case's `updated_at`. A
- * close and a drop at the same moment count the close first.
+ * close stored without its time counts at its `updated_at` too. A close and a drop at the same
+ * moment count the close first.
  */
 @Service
-class PlayerStatsCounter(private val jdbc: JdbcClient, private val clock: Clock) {
+class PlayerStatsCounter(private val jdbc: JdbcClient, private val days: PlayerDays, private val clock: Clock) {
     private data class Event(val at: OffsetDateTime, val isDrop: Boolean, val amount: Int)
 
-    private data class DayStart(val zone: ZoneId, val hour: Int, val nextHour: Int?, val nextFrom: Instant?)
+    /** The numbers now. An overload, not a default: a default would skip a proxy if this class ever had one. */
+    fun of(userId: UUID): PlayerStats? = of(userId, clock.instant())
 
     /** Null when the player has no profile: the account was deleted while the request ran. */
-    fun of(userId: UUID, now: Instant = clock.instant()): PlayerStats? {
-        val start = dayStart(userId) ?: return null
+    fun of(userId: UUID, now: Instant): PlayerStats? {
+        val today = days.today(userId, now) ?: return null
         val events = mutableListOf<Event>()
         val closedDays = mutableSetOf<LocalDate>()
         jdbc.sql(
             """
-            select c.status, c.is_daily, ch.difficulty, c.closed_at, c.closed_on, c.updated_at
+            select c.status, c.is_daily, ch.difficulty, coalesce(c.closed_at, c.updated_at) as closed_at, c.closed_on,
+                c.updated_at
             from cases c left join challenges ch on ch.id = c.challenge_id
             where c.user_id = :user and c.status in ('CLOSED', 'DROPPED')
             """,
@@ -56,8 +58,7 @@ class PlayerStatsCounter(private val jdbc: JdbcClient, private val clock: Clock)
                 }
             }
         val lux = LuxRules.balance(events.sortedWith(compareBy({ it.at.toInstant() }, { it.isDrop })).map { it.amount })
-        val hour = GameDay.startHourAt(now, start.hour, start.nextHour, start.nextFrom)
-        val streak = Streaks.calculate(closedDays, GameDay.of(now, start.zone, hour))
+        val streak = Streaks.calculate(closedDays, today)
         return PlayerStats(
             lux = lux,
             rank = RankRules.rankFor(lux),
@@ -70,23 +71,4 @@ class PlayerStatsCounter(private val jdbc: JdbcClient, private val clock: Clock)
             ),
         )
     }
-
-    private fun dayStart(userId: UUID): DayStart? =
-        jdbc.sql(
-            """
-            select time_zone, day_start_hour, next_day_start_hour, next_hour_from
-            from profiles where user_id = :user
-            """,
-        )
-            .param("user", userId)
-            .query { rs, _ ->
-                DayStart(
-                    zone = ZoneId.of(rs.getString("time_zone")),
-                    hour = rs.getInt("day_start_hour"),
-                    nextHour = rs.getInt("next_day_start_hour").takeUnless { rs.wasNull() },
-                    nextFrom = rs.getObject("next_hour_from", OffsetDateTime::class.java)?.toInstant(),
-                )
-            }
-            .optional()
-            .orElse(null)
 }

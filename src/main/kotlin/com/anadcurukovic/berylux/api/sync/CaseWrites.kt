@@ -7,7 +7,8 @@ import java.util.UUID
 /**
  * The push's writes for cases. A new case is stored, up to [PushRules.MAX_CASES] a player. A known
  * one only moves its status forward, by [PushRules.STATUS_RANK]. An id that's another player's is
- * refused as unknown: nothing changes.
+ * refused as unknown: nothing changes. A case stored as closed gets the server's own time in
+ * `closed_stored_at`, which the board orders by.
  */
 @Repository
 class CaseWrites(private val jdbc: JdbcClient, private val log: SyncLog, private val own: OwnChallengeWrites) {
@@ -38,9 +39,9 @@ class CaseWrites(private val jdbc: JdbcClient, private val log: SyncLog, private
         val inserted = jdbc.sql(
             """
             insert into cases (id, user_id, challenge_id, custom_challenge_id, status, is_daily, accepted_at,
-                accepted_on, closed_at, closed_on, updated_at)
+                accepted_on, closed_at, closed_on, updated_at, closed_stored_at)
             values (:id, :user, :challenge, :own, :status, :daily, :acceptedAt, :acceptedOn, :closedAt,
-                :closedOn, :updatedAt)
+                :closedOn, :updatedAt, case when :closed then now() end)
             on conflict do nothing
             """,
         )
@@ -49,6 +50,7 @@ class CaseWrites(private val jdbc: JdbcClient, private val log: SyncLog, private
             .param("challenge", c.challengeId)
             .param("own", c.ownChallengeId)
             .param("status", c.status)
+            .param("closed", c.status == "CLOSED")
             .param("daily", c.isDaily)
             .param("acceptedAt", c.acceptedAt)
             .param("acceptedOn", c.acceptedOn)
@@ -66,11 +68,13 @@ class CaseWrites(private val jdbc: JdbcClient, private val log: SyncLog, private
 
     private fun moveForward(userId: UUID, id: UUID, c: CaseInput): Boolean = jdbc.sql(
         """
-        update cases set status = :status, closed_at = :closedAt, closed_on = :closedOn, updated_at = :updatedAt
+        update cases set status = :status, closed_at = :closedAt, closed_on = :closedOn, updated_at = :updatedAt,
+            closed_stored_at = case when :closed then now() end
         where id = :id and user_id = :user
         """,
     )
         .param("status", c.status)
+        .param("closed", c.status == "CLOSED")
         .param("closedAt", c.closedAt.takeIf { c.status == "CLOSED" })
         .param("closedOn", c.closedOn)
         .param("updatedAt", c.updatedAt)

@@ -70,6 +70,7 @@ class SyncController(private val pull: SyncPull, private val push: SyncPush, pri
     @ApiResponse(
         responseCode = "200",
         description = "What became of each change. A batch sent again with its key gets the same answer.",
+        content = [Content(mediaType = "application/json", schema = Schema(implementation = PushAnswer::class))],
     )
     @ApiResponse(
         responseCode = "400",

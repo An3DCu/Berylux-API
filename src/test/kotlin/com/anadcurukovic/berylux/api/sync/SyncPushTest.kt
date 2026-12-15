@@ -453,6 +453,29 @@ class SyncPushTest(
     }
 
     @Test
+    fun `a closed case gets the server's time, whatever time the phone sent`() {
+        val player = register()
+        val sentClosed = UUID.randomUUID()
+        val closedLater = UUID.randomUUID()
+        val sent = case(sentClosed, status = "CLOSED").getValue("case") as Map<*, *>
+        val fields = sent.entries.associate { (field, value) -> field.toString() to value } +
+            ("closedAt" to "2001-01-01T00:00:00Z")
+        val stored = { id: UUID ->
+            jdbc.sql("select closed_stored_at from cases where id = :id").param("id", id)
+                .query(OffsetDateTime::class.java).optional().orElse(null)
+        }
+
+        pushed(player, listOf(mapOf("kind" to "case", "case" to fields), case(closedLater)))
+        assertNull(stored(closedLater))
+        pushed(player, listOf(case(closedLater, status = "CLOSED", updatedAt = at(5))))
+
+        for (id in listOf(sentClosed, closedLater)) {
+            val at = checkNotNull(stored(id)).toInstant()
+            assertTrue(at.isAfter(now.toInstant().minusSeconds(60)), "$at")
+        }
+    }
+
+    @Test
     fun `a player keeps at most 50,000 cases`() {
         val player = register()
         val known = UUID.randomUUID()
