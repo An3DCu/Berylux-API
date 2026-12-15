@@ -92,6 +92,9 @@ data class PushAnswer(val results: List<PushResult>)
 object PushRules {
     const val MAX_CHANGES = 100
     const val MAX_OWN_CHALLENGES = 500
+
+    /** Every pull counts the player's numbers from all their cases. This keeps that bounded. */
+    const val MAX_CASES = 50_000
     const val MAX_TITLE = 40
     const val MAX_DESCRIPTION = 200
     val SKEW: Duration = Duration.ofMinutes(5)

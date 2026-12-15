@@ -29,7 +29,11 @@ class SyncController(private val pull: SyncPull, private val push: SyncPush, pri
     @GetMapping
     @Operation(summary = "The player's changes since a cursor, oldest first, 500 at a time")
     @SecurityRequirement(name = "bearer")
-    @ApiResponse(responseCode = "200", description = "A page of changes, the next cursor, and whether more wait")
+    @ApiResponse(
+        responseCode = "200",
+        description = "A page of changes, the next cursor, whether more wait, and the player's Lux, rank and streak",
+        content = [Content(mediaType = "application/json", schema = Schema(implementation = PullAnswer::class))],
+    )
     @ApiResponse(
         responseCode = "400",
         description = "`after` isn't a whole number of 0 or more",

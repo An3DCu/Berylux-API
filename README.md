@@ -39,7 +39,7 @@ The full spec is [`docs/openapi.yaml`](docs/openapi.yaml).
 | POST | `/auth/refresh` | No | Trades a refresh token for the next pair; the one sent stops working |
 | POST | `/auth/logout` | Yes | Ends this phone's chain of refresh tokens |
 | DELETE | `/account` | Yes | Deletes the account and everything in it, after the password again |
-| GET | `/sync` | Yes | The player's changes since a cursor, oldest first, 500 at a time |
+| GET | `/sync` | Yes | The player's changes since a cursor, oldest first, 500 at a time, with their Lux, rank and streak |
 | POST | `/sync` | Yes | Up to 100 changes from the phone, each checked and answered on its own |
 
 Every other route answers 401.
@@ -62,6 +62,7 @@ Nobody can reach the API without signing in, except where a route is named open.
 - A push writes only the signed-in player's own rows. A test checks that one player can't change another's.
 - Every pushed change is checked before it's stored. A time more than 5 minutes ahead is refused.
 - A player keeps at most 500 own challenges.
+- A player keeps at most 50,000 cases. Every pull counts the player's numbers from all of them.
 - Only the app's 17 commendations can be stored.
 - Register says when an email can't be used. Without sending email, it can't keep that secret.
 
@@ -124,7 +125,7 @@ erDiagram
 
 ## Architecture
 
-Two filters come first: one turns away bodies over their route's limit, the next counts tries on the sign-in routes. Then Spring Security turns away any route that isn't open without a valid access token for an account that still exists. Behind it, the account and sync routes talk to PostgreSQL through `JdbcClient`, and the leaderboard will too. Flyway owns the schema. The app's rules for Lux live in a SQL view. The board is always counted from the cases.
+Two filters come first: one turns away bodies over their route's limit, the next counts tries on the sign-in routes. Then Spring Security turns away any route that isn't open without a valid access token for an account that still exists. Behind it, the account and sync routes talk to PostgreSQL through `JdbcClient`, and the leaderboard will too. Flyway owns the schema. The app's rules for Lux, ranks and streaks are ported to Kotlin, and the weekly board counts Lux in a SQL view. Both count from the cases.
 
 ```mermaid
 flowchart LR
@@ -144,6 +145,7 @@ flowchart LR
 src/main/kotlin/com/anadcurukovic/berylux/api/
   account/             register, log in, refresh, log out, delete
   security/            the open routes, tokens, password hashing, rate limits
+  stats/               Lux, ranks and streaks, by the app's rules
   sync/                the change log, the pull, the push and its rules
   web/                 the body limit and the problem answers
 src/main/kotlin/db/migration/
@@ -224,7 +226,8 @@ The same command CI runs. Testcontainers starts its own PostgreSQL 18 for the te
 | Decision | Why | Trade-off |
 |---|---|---|
 | Closed by default | A new route stays private until it's named in `SecurityConfig` | Every open route needs a line there, and the PR says what it opens |
-| Lux counted in a view from the cases | The phone can't claim Lux; there's one total, the server's | The Lux rules live in the app and in SQL, and both have to change together |
+| Lux counted from the cases, never stored | The phone can't claim Lux. There's one total, the server's | The Lux rules live in the app, in `stats/` and in the board's view, and all three change together |
+| Lux replayed in order, floored at 0 at each step | It matches the phone, where a drop at 0 Lux costs nothing | Every pull reads all of the player's closed and dropped cases |
 | Ids made on the phone (UUIDs) | A case can be made offline and synced later without renumbering | 16-byte keys instead of 8 |
 | Spring Data JDBC and `JdbcClient` over JPA | Plain tables, and sync needs SQL I can read | More mapping written by hand |
 | The app's `challenges.json`, same ids | A case points at the same challenge on both sides | The file is copied; a change goes in both repos |
