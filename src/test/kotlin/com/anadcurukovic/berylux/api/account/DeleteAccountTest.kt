@@ -119,7 +119,7 @@ class DeleteAccountTest(
         mvc.get("/cases") { header("Authorization", "Bearer ${player.access}") }.andExpect { status { isNotFound() } }
         delete(player).andExpect { status { isNoContent() } }
 
-        // The access token still has most of its 15 minutes; the account is gone, and so is the token.
+        // The access token still has most of its 15 minutes. The account is gone, and so is the token.
         mvc.get("/cases") { header("Authorization", "Bearer ${player.access}") }
             .andExpect { status { isUnauthorized() } }
         delete(player).andExpect { status { isUnauthorized() } }

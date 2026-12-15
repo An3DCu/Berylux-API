@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
  * signed-in ones per account. Each window is fixed: it starts at the first try and refills all at
  * once when it ends. Where a limit has two windows, a try needs room in both.
  */
-// The numbers are the limits themselves; this table is the one place they're named.
+// The numbers are the limits themselves. This table is the one place they're named.
 @Suppress("MagicNumber")
 enum class Limit(val windows: List<Pair<Long, Duration>>) {
     /** Per address. Register is the one route that says an email has an account. */

@@ -51,7 +51,7 @@ class SyncController(private val pull: SyncPull, private val push: SyncPush, pri
     )
     fun pull(
         @AuthenticationPrincipal jwt: Jwt,
-        @Parameter(description = "The cursor from the last pull; 0 or left out for everything")
+        @Parameter(description = "The cursor from the last pull. 0 or left out for everything.")
         @RequestParam(required = false) after: String?,
     ): ResponseEntity<*> {
         val from = after?.toLongOrNull()?.takeIf { it >= 0 } ?: 0L.takeIf { after == null }

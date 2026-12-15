@@ -43,7 +43,7 @@ class SecurityConfig {
     companion object {
         /**
          * Every route anyone can reach without signing in. The docs only exist when running
-         * locally; anywhere else these paths answer 404.
+         * locally. Anywhere else these paths answer 404.
          */
         val OPEN: List<Pair<HttpMethod, String>> = listOf(
             HttpMethod.GET to "/actuator/health",

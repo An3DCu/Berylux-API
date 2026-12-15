@@ -45,7 +45,7 @@ class DatabaseTest(@Autowired private val db: JdbcClient) {
             .query(Long::class.java)
             .single()
 
-    /** One row of `cases`; the defaults make a case closed on Thursday the 12th. */
+    /** One row of `cases`. The defaults make a case closed on Thursday the 12th. */
     private data class CaseRow(
         val user: UUID,
         val challenge: Long? = null,
@@ -75,7 +75,7 @@ class DatabaseTest(@Autowired private val db: JdbcClient) {
 
     @Test
     fun `the built-in challenges are the app's 56, with their difficulties`() {
-        // Counted in the app's challenges.json: 18 Easy, 18 Medium, 20 Hard; id 1 is "Stretch break".
+        // Counted in the app's challenges.json: 18 Easy, 18 Medium, 20 Hard. Id 1 is "Stretch break".
         val counts = db.sql("select difficulty, count(*) from challenges group by difficulty")
             .query { rs, _ -> rs.getString(1) to rs.getInt(2) }
             .list()
