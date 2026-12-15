@@ -1,18 +1,21 @@
 package com.anadcurukovic.berylux.api.sync
 
+import com.anadcurukovic.berylux.api.stats.PlayerStats
+import com.anadcurukovic.berylux.api.stats.PlayerStatsCounter
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.util.UUID
 
 /**
  * A page of the player's changes. [cursor] is what to send as `after` next time: the last change's
- * number, or the one sent when nothing changed. [more] says another page is waiting.
+ * number, or the one sent when nothing changed. [more] says another page is waiting. [stats] are
+ * the whole account's Lux, rank and streak as the server counts them, on every page.
  */
-data class PullAnswer(val changes: List<Change>, val cursor: Long, val more: Boolean)
+data class PullAnswer(val changes: List<Change>, val cursor: Long, val more: Boolean, val stats: PlayerStats?)
 
 /** Reads a page of the change log and fills in each thing as it is now. */
 @Service
-class SyncPull(private val log: SyncLog, private val states: SyncStates) {
+class SyncPull(private val log: SyncLog, private val states: SyncStates, private val stats: PlayerStatsCounter) {
     @Transactional(readOnly = true)
     fun page(userId: UUID, after: Long): PullAnswer {
         // One more than a page: if it comes back, another page is waiting.
@@ -36,7 +39,12 @@ class SyncPull(private val log: SyncLog, private val states: SyncStates) {
                     ?.let { base.copy(deleted = false, commendation = it) }
             } ?: base
         }
-        return PullAnswer(changes, cursor = page.lastOrNull()?.seq ?: after, more = logged.size > PAGE)
+        return PullAnswer(
+            changes,
+            cursor = page.lastOrNull()?.seq ?: after,
+            more = logged.size > PAGE,
+            stats = stats.of(userId),
+        )
     }
 
     private fun uuidOrNull(text: String): UUID? = runCatching { UUID.fromString(text) }.getOrNull()

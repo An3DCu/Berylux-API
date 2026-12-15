@@ -453,6 +453,28 @@ class SyncPushTest(
     }
 
     @Test
+    fun `a player keeps at most 50,000 cases`() {
+        val player = register()
+        val known = UUID.randomUUID()
+        pushed(player, listOf(case(known)))
+        jdbc.sql(
+            """
+            insert into cases (id, user_id, challenge_id, status, is_daily, accepted_at, accepted_on, updated_at)
+            select gen_random_uuid(), :user, 1, 'COLD', false, now(), current_date, now()
+            from generate_series(1, 49998) n
+            """,
+        ).param("user", player.id).update()
+
+        // 49,999 stored: the 50,000th goes in, the next doesn't.
+        val body = pushed(player, listOf(case(UUID.randomUUID()), case(UUID.randomUUID())))
+        assertEquals(listOf("changed", "refused"), results(body))
+        assertEquals("too_many", JsonPath.read(body, "$.results[1].problems.case"))
+        // A case already stored still moves forward.
+        val moved = pushed(player, listOf(case(known, status = "CLOSED", updatedAt = at(5))))
+        assertEquals(listOf("changed"), results(moved))
+    }
+
+    @Test
     fun `a push of 100 changes over 8 KiB goes through, and one over 64 KiB doesn't`() {
         val player = register()
         val changes = List(100) { own(UUID.randomUUID(), "Own $it", description = "d".repeat(150)) }

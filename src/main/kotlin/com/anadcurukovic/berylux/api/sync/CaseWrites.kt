@@ -5,8 +5,9 @@ import org.springframework.stereotype.Repository
 import java.util.UUID
 
 /**
- * The push's writes for cases. A new case is stored. A known one only moves its status forward,
- * by [PushRules.STATUS_RANK]. An id that's another player's is refused as unknown: nothing changes.
+ * The push's writes for cases. A new case is stored, up to [PushRules.MAX_CASES] a player. A known
+ * one only moves its status forward, by [PushRules.STATUS_RANK]. An id that's another player's is
+ * refused as unknown: nothing changes.
  */
 @Repository
 class CaseWrites(private val jdbc: JdbcClient, private val log: SyncLog, private val own: OwnChallengeWrites) {
@@ -27,12 +28,13 @@ class CaseWrites(private val jdbc: JdbcClient, private val log: SyncLog, private
     }
 
     private fun insert(userId: UUID, id: UUID, c: CaseInput): Written {
-        val unknownChallenge = when {
-            c.challengeId != null && !builtInExists(c.challengeId) -> "case.challengeId"
-            c.ownChallengeId != null && !own.alive(userId, c.ownChallengeId) -> "case.ownChallengeId"
+        val refusal = when {
+            c.challengeId != null && !builtInExists(c.challengeId) -> "case.challengeId" to UNKNOWN
+            c.ownChallengeId != null && !own.alive(userId, c.ownChallengeId) -> "case.ownChallengeId" to UNKNOWN
+            full(userId) -> "case" to "too_many"
             else -> null
         }
-        if (unknownChallenge != null) return Written.Refused(mapOf(unknownChallenge to UNKNOWN))
+        if (refusal != null) return Written.Refused(mapOf(refusal))
         val inserted = jdbc.sql(
             """
             insert into cases (id, user_id, challenge_id, custom_challenge_id, status, is_daily, accepted_at,
@@ -75,6 +77,14 @@ class CaseWrites(private val jdbc: JdbcClient, private val log: SyncLog, private
         .param("id", id)
         .param("user", userId)
         .update() == 1
+
+    // Counts no further than the cap: a full account costs the same to check as one at the cap.
+    private fun full(userId: UUID): Boolean =
+        jdbc.sql("select count(*) from (select 1 from cases where user_id = :user limit :max) mine")
+            .param("user", userId)
+            .param("max", PushRules.MAX_CASES)
+            .query(Int::class.java)
+            .single() >= PushRules.MAX_CASES
 
     private fun builtInExists(id: Long): Boolean =
         jdbc.sql("select exists (select 1 from challenges where id = :id)")
