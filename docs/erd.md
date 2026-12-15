@@ -10,6 +10,7 @@ erDiagram
     users ||--o{ cases : takes
     users ||--o{ achievement_unlocks : earns
     users ||--o{ sync_changes : "is synced by"
+    users ||--o{ sync_batches : pushes
     challenges ||--o{ cases : "is about"
     custom_challenges ||--o{ cases : "is about"
 
@@ -82,6 +83,13 @@ erDiagram
         text op
         timestamptz changed_at
     }
+    sync_batches {
+        uuid user_id PK, FK
+        uuid key PK
+        text fingerprint
+        text answer
+        timestamptz created_at
+    }
 ```
 
 ## The rules in the schema
@@ -93,6 +101,7 @@ erDiagram
 - **An own challenge that's deleted is kept** with `deleted_at`. That's how the deletion reaches the player's other phones.
 - **Deleting an account** deletes everything that was theirs, through `on delete cascade`.
 - **`sync_changes`** lists every change in order. A phone's cursor is the last `seq` it has seen.
+- **`sync_batches`** keeps each push's key per player, with the SHA-256 of its changes and the answer it got. The same key with the same changes gets that answer again. With other changes it's refused. Keys go after 30 days.
 
 ## The weekly leaderboard
 

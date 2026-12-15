@@ -26,13 +26,16 @@ import kotlin.test.assertEquals
 @AutoConfigureMockMvc
 @Import(TestDatabase::class)
 class PublicSurfaceTest(@Autowired private val mvc: MockMvc) {
-    /** Each route that reads a body, and the field it names first when the body is empty. */
+    /** A route that reads a body, the field it names first when the body is empty, and its size limit. */
+    private data class BodyRoute(val method: HttpMethod, val path: String, val field: String, val limit: Int = 8 * 1024)
+
     private val bodyRoutes = listOf(
-        Triple(HttpMethod.POST, "/auth/register", "email"),
-        Triple(HttpMethod.POST, "/auth/login", "email"),
-        Triple(HttpMethod.POST, "/auth/refresh", "refreshToken"),
-        Triple(HttpMethod.POST, "/auth/logout", "refreshToken"),
-        Triple(HttpMethod.DELETE, "/account", "password"),
+        BodyRoute(HttpMethod.POST, "/auth/register", "email"),
+        BodyRoute(HttpMethod.POST, "/auth/login", "email"),
+        BodyRoute(HttpMethod.POST, "/auth/refresh", "refreshToken"),
+        BodyRoute(HttpMethod.POST, "/auth/logout", "refreshToken"),
+        BodyRoute(HttpMethod.DELETE, "/account", "password"),
+        BodyRoute(HttpMethod.POST, "/sync", "key", limit = 64 * 1024),
     )
 
     private fun accessToken(): String {
@@ -67,13 +70,12 @@ class PublicSurfaceTest(@Autowired private val mvc: MockMvc) {
     }
 
     @Test
-    fun `every route that takes a body turns away 8 KiB and one byte`() {
-        val tooBig = "x".repeat(8 * 1024 + 1)
-        for ((method, path) in bodyRoutes) {
+    fun `every route that takes a body turns away one byte past its limit`() {
+        for (route in bodyRoutes) {
             mvc.perform(
-                request(method, path)
+                request(route.method, route.path)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .content(tooBig)
+                    .content("x".repeat(route.limit + 1))
                     .with(TestAddresses.from()),
             ).andExpect(status().`is`(413))
         }

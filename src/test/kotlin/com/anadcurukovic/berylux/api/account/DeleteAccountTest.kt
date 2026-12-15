@@ -87,6 +87,10 @@ class DeleteAccountTest(
         jdbc.sql("insert into sync_changes (user_id, entity, entity_id, op) values (:user, 'case', 'x', 'UPSERT')")
             .param("user", player.id)
             .update()
+        jdbc.sql("insert into sync_batches (user_id, key, fingerprint, answer) values (:user, :key, 'f', '{}')")
+            .param("user", player.id)
+            .param("key", UUID.randomUUID())
+            .update()
     }
 
     @Test
@@ -171,6 +175,7 @@ class DeleteAccountTest(
             "refresh_tokens",
             "achievement_unlocks",
             "sync_changes",
+            "sync_batches",
         )
     }
 }

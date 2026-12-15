@@ -40,6 +40,7 @@ The full spec is [`docs/openapi.yaml`](docs/openapi.yaml).
 | POST | `/auth/logout` | Yes | Ends this phone's chain of refresh tokens |
 | DELETE | `/account` | Yes | Deletes the account and everything in it, after the password again |
 | GET | `/sync` | Yes | The player's changes since a cursor, oldest first, 500 at a time |
+| POST | `/sync` | Yes | Up to 100 changes from the phone, each checked and answered on its own |
 
 Every other route answers 401.
 
@@ -55,9 +56,13 @@ Nobody can reach the API without signing in, except where a route is named open.
 - The container runs as a user without root.
 - gitleaks finds nothing in the history.
 - Passwords are hashed with Argon2id: 19 MiB of memory and 2 passes, as OWASP recommends. Only a few hash at once, and a burst of sign-ups can't take all the memory.
-- A request body over 8 KiB is turned away. One without a stated length is cut off at 8 KiB while it's read.
+- A request body over 8 KiB is turned away. A push to `/sync` may be up to 64 KiB. Only that exact route and method get the larger limit. One without a stated length is cut off at its limit while it's read.
 - Register names each wrong field and never repeats the password.
 - The pull reads only the signed-in player's own rows. A test checks that one player never sees another's.
+- A push writes only the signed-in player's own rows. A test checks that one player can't change another's.
+- Every pushed change is checked before it's stored. A time more than 5 minutes ahead is refused.
+- A player keeps at most 500 own challenges.
+- Only the app's 17 commendations can be stored.
 - Register says when an email can't be used. Without sending email, it can't keep that secret.
 
 - Access tokens are HS256 JWTs that last 15 minutes. They name the player's id and nothing else.
@@ -76,6 +81,7 @@ The sign-in routes are rate limited per address or email, and the signed-in ones
 | `POST /auth/refresh` | 10 a minute | — |
 | `DELETE /account` | — | 5 password tries in 15 minutes |
 | `GET /sync` | — | 60 a minute |
+| `POST /sync` | — | 30 a minute, 500 a day |
 
 The limits are kept in memory, in caches of at most 50,000 addresses or emails each. A flood of new addresses can't fill the memory. The address is the connection's own: behind a reverse proxy, the proxy's forwarded address will have to be trusted first.
 
@@ -83,7 +89,7 @@ Deleting an account asks for the password again. A stolen access token alone can
 
 ## Database
 
-Eight tables and one view. Every change goes through a migration in [`db/migration`](src/main/resources/db/migration). The columns are in [`docs/erd.md`](docs/erd.md).
+Nine tables and one view. Every change goes through a migration in [`db/migration`](src/main/resources/db/migration). The columns are in [`docs/erd.md`](docs/erd.md).
 
 ```mermaid
 erDiagram
@@ -93,6 +99,7 @@ erDiagram
     users ||--o{ cases : takes
     users ||--o{ achievement_unlocks : earns
     users ||--o{ sync_changes : "is synced by"
+    users ||--o{ sync_batches : pushes
     challenges ||--o{ cases : "is about"
     custom_challenges ||--o{ cases : "is about"
 ```
@@ -100,6 +107,7 @@ erDiagram
 - **profiles:** one per account: the name, the sigil's seed, the time zone, the hour a game day starts, and whether the player is on the board.
 - **cases:** each names one challenge, built-in or the player's own. A closed case has the day it was closed on.
 - **sync_changes:** the change log a phone reads from its last cursor.
+- **sync_batches:** each push's key and the answer it got, kept 30 days. A batch sent again gets the same answer.
 - **weekly_leaderboard:** a view, not a table. Lux is never stored.
 
 ## Tech stack
@@ -116,16 +124,18 @@ erDiagram
 
 ## Architecture
 
-Two filters come first: one turns away bodies over 8 KiB, the next counts tries on the sign-in routes. Then Spring Security turns away any route that isn't open without a valid access token for an account that still exists. Behind it, the routes talk to PostgreSQL through `JdbcClient`, and sync and the leaderboard will too. Flyway owns the schema. The app's rules for Lux live in a SQL view. The board is always counted from the cases.
+Two filters come first: one turns away bodies over their route's limit, the next counts tries on the sign-in routes. Then Spring Security turns away any route that isn't open without a valid access token for an account that still exists. Behind it, the account and sync routes talk to PostgreSQL through `JdbcClient`, and the leaderboard will too. Flyway owns the schema. The app's rules for Lux live in a SQL view. The board is always counted from the cases.
 
 ```mermaid
 flowchart LR
-  App[Berylux app] -->|JSON over HTTP| Size[8 KiB body limit]
+  App[Berylux app] -->|JSON over HTTP| Size[Body size limit]
   Size --> Limits[Rate limits on sign-in]
   Limits --> Sec[Spring Security, closed by default]
   Sec --> Auth[Accounts and tokens]
   Sec --> Health[Health check]
+  Sec --> Sync[Pull and push]
   Auth --> Data[JdbcClient]
+  Sync --> Data
   Data --> Db[(PostgreSQL 18)]
   Flyway[Flyway migrations] --> Db
 ```
@@ -134,6 +144,7 @@ flowchart LR
 src/main/kotlin/com/anadcurukovic/berylux/api/
   account/             register, log in, refresh, log out, delete
   security/            the open routes, tokens, password hashing, rate limits
+  sync/                the change log, the pull, the push and its rules
   web/                 the body limit and the problem answers
 src/main/kotlin/db/migration/
                        the migration that loads the challenges
@@ -226,7 +237,8 @@ The same command CI runs. Testcontainers starts its own PostgreSQL 18 for the te
 
 ## Limitations
 
-- No sync or leaderboard yet. The app doesn't call the API.
+- No leaderboard yet.
+- The app signs in, but doesn't sync yet.
 - No email verification and no password reset: they need a mail service.
 - Not hosted. It runs on your own machine.
 - The tests need Docker running.

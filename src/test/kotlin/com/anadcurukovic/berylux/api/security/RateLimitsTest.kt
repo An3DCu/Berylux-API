@@ -44,6 +44,21 @@ class RateLimitsTest {
     }
 
     @Test
+    fun `an account pushes 30 a minute and 500 a day`() {
+        takeAll(Limit.SYNC_PUSH, "a", 30)
+        assertEquals(60, limits.take(Limit.SYNC_PUSH, "a"))
+        // 30 more at each of 1 to 15 minutes make 480, and 20 at 16 minutes make 500.
+        for (minute in 1..15) {
+            time.at(60.0 * minute)
+            takeAll(Limit.SYNC_PUSH, "a", 30)
+        }
+        time.at(960.0)
+        takeAll(Limit.SYNC_PUSH, "a", 20)
+        // The minute has 10 left, the day none: the wait runs to 24 hours, 86,400 - 960 seconds.
+        assertEquals(85_440, limits.take(Limit.SYNC_PUSH, "a"))
+    }
+
+    @Test
     fun `log in allows 5 a minute and 20 an hour from one address`() {
         takeAll(Limit.LOGIN_ADDRESS, "a", 5)
         assertEquals(60, limits.take(Limit.LOGIN_ADDRESS, "a"))

@@ -1,0 +1,86 @@
+package com.anadcurukovic.berylux.api.sync
+
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.stereotype.Repository
+import java.util.UUID
+
+/**
+ * The push's writes for cases. A new case is stored. A known one only moves its status forward,
+ * by [PushRules.STATUS_RANK]. An id that's another player's is refused as unknown: nothing changes.
+ */
+@Repository
+class CaseWrites(private val jdbc: JdbcClient, private val log: SyncLog, private val own: OwnChallengeWrites) {
+    fun save(userId: UUID, c: CaseInput): Written {
+        val id = checkNotNull(c.id)
+        val existing = jdbc.sql("select user_id, status from cases where id = :id")
+            .param("id", id)
+            .query { rs, _ -> rs.getObject("user_id", UUID::class.java) to rs.getString("status") }
+            .optional()
+            .orElse(null)
+        return when {
+            existing == null -> insert(userId, id, c)
+            existing.first != userId -> Written.Refused(mapOf("case.id" to UNKNOWN))
+            rank(c.status) > rank(existing.second) ->
+                log.written(moveForward(userId, id, c), userId, SyncKind.CASE, id.toString())
+            else -> Written.Unchanged
+        }
+    }
+
+    private fun insert(userId: UUID, id: UUID, c: CaseInput): Written {
+        val unknownChallenge = when {
+            c.challengeId != null && !builtInExists(c.challengeId) -> "case.challengeId"
+            c.ownChallengeId != null && !own.alive(userId, c.ownChallengeId) -> "case.ownChallengeId"
+            else -> null
+        }
+        if (unknownChallenge != null) return Written.Refused(mapOf(unknownChallenge to UNKNOWN))
+        val inserted = jdbc.sql(
+            """
+            insert into cases (id, user_id, challenge_id, custom_challenge_id, status, is_daily, accepted_at,
+                accepted_on, closed_at, closed_on, updated_at)
+            values (:id, :user, :challenge, :own, :status, :daily, :acceptedAt, :acceptedOn, :closedAt,
+                :closedOn, :updatedAt)
+            on conflict do nothing
+            """,
+        )
+            .param("id", id)
+            .param("user", userId)
+            .param("challenge", c.challengeId)
+            .param("own", c.ownChallengeId)
+            .param("status", c.status)
+            .param("daily", c.isDaily)
+            .param("acceptedAt", c.acceptedAt)
+            .param("acceptedOn", c.acceptedOn)
+            .param("closedAt", c.closedAt.takeIf { c.status == "CLOSED" })
+            .param("closedOn", c.closedOn)
+            .param("updatedAt", c.updatedAt)
+            .update()
+        // Nothing stored means another player made the same id in the same moment.
+        return if (inserted == 1) {
+            log.written(true, userId, SyncKind.CASE, id.toString())
+        } else {
+            Written.Refused(mapOf("case.id" to UNKNOWN))
+        }
+    }
+
+    private fun moveForward(userId: UUID, id: UUID, c: CaseInput): Boolean = jdbc.sql(
+        """
+        update cases set status = :status, closed_at = :closedAt, closed_on = :closedOn, updated_at = :updatedAt
+        where id = :id and user_id = :user
+        """,
+    )
+        .param("status", c.status)
+        .param("closedAt", c.closedAt.takeIf { c.status == "CLOSED" })
+        .param("closedOn", c.closedOn)
+        .param("updatedAt", c.updatedAt)
+        .param("id", id)
+        .param("user", userId)
+        .update() == 1
+
+    private fun builtInExists(id: Long): Boolean =
+        jdbc.sql("select exists (select 1 from challenges where id = :id)")
+            .param("id", id)
+            .query(Boolean::class.java)
+            .single()
+
+    private fun rank(status: String?): Int = PushRules.STATUS_RANK[status] ?: -1
+}

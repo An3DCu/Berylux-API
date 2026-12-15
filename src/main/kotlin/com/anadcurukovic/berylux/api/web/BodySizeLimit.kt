@@ -17,15 +17,18 @@ import java.io.IOException
 import java.io.InputStreamReader
 
 /**
- * Turns away any request body over [MAX_BYTES], before sign-in is checked and before anything
- * reads it. A body sent without a length is cut off at the same size while it's read.
+ * Turns away any request body over its route's limit, before sign-in is checked and before
+ * anything reads it. A body sent without a length is cut off at the same size while it's read.
+ * Every route gets [MAX_BYTES], except a push to `/sync`, which gets [MAX_PUSH_BYTES]. Only that
+ * exact path and method get the larger limit: `/sync/`, `/SYNC` and a GET keep the small one.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
 class BodySizeLimit : OncePerRequestFilter() {
     override fun doFilterInternal(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain) {
+        val limit = limitFor(request)
         val length = request.contentLengthLong
-        if (length > MAX_BYTES) {
+        if (length > limit) {
             // Written here, in the same shape as every other problem: nothing past this filter runs.
             response.status = HttpStatus.CONTENT_TOO_LARGE.value()
             response.contentType = MediaType.APPLICATION_PROBLEM_JSON_VALUE
@@ -33,26 +36,30 @@ class BodySizeLimit : OncePerRequestFilter() {
             response.writer.write("""{"status":413,"title":"The body is too large"}""")
             return
         }
-        chain.doFilter(if (length < 0) LimitedBody(request) else request, response)
+        chain.doFilter(if (length < 0) LimitedBody(request, limit) else request, response)
     }
 
     companion object {
         const val MAX_BYTES = 8L * 1024
+        const val MAX_PUSH_BYTES = 64L * 1024
+
+        fun limitFor(request: HttpServletRequest): Long =
+            if (request.method == "POST" && request.requestURI == "/sync") MAX_PUSH_BYTES else MAX_BYTES
     }
 }
 
-/** Thrown while reading a body that has gone past [BodySizeLimit.MAX_BYTES]. */
+/** Thrown while reading a body that has gone past its route's limit. */
 class BodyTooLargeException : IOException("The body is over the size limit")
 
-private class LimitedBody(request: HttpServletRequest) : HttpServletRequestWrapper(request) {
-    private val stream by lazy { LimitedStream(request.inputStream) }
+private class LimitedBody(request: HttpServletRequest, limit: Long) : HttpServletRequestWrapper(request) {
+    private val stream by lazy { LimitedStream(request.inputStream, limit) }
 
     override fun getInputStream(): ServletInputStream = stream
 
     override fun getReader(): BufferedReader = BufferedReader(InputStreamReader(stream, characterEncoding ?: "UTF-8"))
 }
 
-private class LimitedStream(private val inner: ServletInputStream) : ServletInputStream() {
+private class LimitedStream(private val inner: ServletInputStream, private val limit: Long) : ServletInputStream() {
     private var read = 0L
 
     override fun read(): Int {
@@ -69,7 +76,7 @@ private class LimitedStream(private val inner: ServletInputStream) : ServletInpu
 
     private fun count(n: Long) {
         read += n
-        if (read > BodySizeLimit.MAX_BYTES) throw BodyTooLargeException()
+        if (read > limit) throw BodyTooLargeException()
     }
 
     override fun isFinished() = inner.isFinished
