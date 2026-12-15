@@ -58,7 +58,7 @@ class AuthController(
     )
     @ApiResponse(
         responseCode = "429",
-        description = "Too many tries from this address; `Retry-After` says how many seconds to wait",
+        description = "Too many tries from this address. `Retry-After` says how many seconds to wait.",
         content = [Content(mediaType = PROBLEM, schema = Schema(implementation = ProblemShape::class))],
     )
     fun register(@RequestBody request: RegisterRequest): ResponseEntity<*> =
@@ -82,7 +82,8 @@ class AuthController(
     )
     @ApiResponse(
         responseCode = "429",
-        description = "Too many tries from this address or for this email; `Retry-After` says how many seconds to wait",
+        description = "Too many tries from this address or for this email. " +
+            "`Retry-After` says how many seconds to wait.",
         content = [Content(mediaType = PROBLEM, schema = Schema(implementation = ProblemShape::class))],
     )
     fun login(@RequestBody request: LoginRequest): ResponseEntity<*> {
@@ -122,7 +123,7 @@ class AuthController(
     )
     @ApiResponse(
         responseCode = "429",
-        description = "Too many tries from this address; `Retry-After` says how many seconds to wait",
+        description = "Too many tries from this address. `Retry-After` says how many seconds to wait.",
         content = [Content(mediaType = PROBLEM, schema = Schema(implementation = ProblemShape::class))],
     )
     fun refresh(@RequestBody request: RefreshRequest): ResponseEntity<*> {

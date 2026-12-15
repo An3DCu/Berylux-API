@@ -85,22 +85,41 @@ object RegisterRules {
         }
     }
 
-    private fun nameProblem(name: String?): String? {
+    /**
+     * Text the database can't store as it was sent. A NUL is refused outright, and half of a
+     * character pair would be stored as a question mark. Other control characters don't belong in
+     * text a player writes. [keep] names the ones that do, like a description's line breaks.
+     */
+    fun isBroken(text: String, keep: (Char) -> Boolean = { false }): Boolean {
+        var i = 0
+        while (i < text.length) {
+            val pair = text[i].isHighSurrogate() && text.getOrNull(i + 1)?.isLowSurrogate() == true
+            if (!pair && isBroken(text[i], keep)) return true
+            i += if (pair) 2 else 1
+        }
+        return false
+    }
+
+    private fun isBroken(c: Char, keep: (Char) -> Boolean) = c.isSurrogate() || c.isISOControl() && !keep(c)
+
+    /** Also used by sync for a profile pushed from a phone. */
+    fun nameProblem(name: String?): String? {
         val cleaned = name?.let(::cleanName)
         return when {
             cleaned.isNullOrEmpty() -> "empty"
             cleaned.length > MAX_NAME -> TOO_LONG
+            isBroken(cleaned) -> "invalid"
             else -> null
         }
     }
 
-    private fun timeZoneProblem(zone: String?): String? = when {
+    fun timeZoneProblem(zone: String?): String? = when {
         zone == null -> MISSING
         zone !in ZoneId.getAvailableZoneIds() -> "unknown"
         else -> null
     }
 
-    private fun hourProblem(hour: Int?): String? = when {
+    fun hourProblem(hour: Int?): String? = when {
         hour == null -> MISSING
         hour !in DAY_START_HOURS -> "out_of_range"
         else -> null

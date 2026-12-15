@@ -77,6 +77,15 @@ class RegisterRulesTest {
     }
 
     @Test
+    fun `a name with a control character or half a character pair is turned away`() {
+        for (bad in listOf("Mar\u0000lowe", "Mar\u007Flowe", "Mar\u0085lowe", "Mar\uD800lowe")) {
+            assertEquals(mapOf("profile.name" to "invalid"), problems(request.copy(profile = profile.copy(name = bad))))
+        }
+        // A tab or a line break is a run of spaces, made one.
+        assertEquals("Mar lowe", valid(request.copy(profile = profile.copy(name = "Mar\t\nlowe"))).name)
+    }
+
+    @Test
     fun `a time zone is a named one`() {
         for (zone in listOf("Mars/Olympus", "+02:00", "Z", "")) {
             assertEquals(

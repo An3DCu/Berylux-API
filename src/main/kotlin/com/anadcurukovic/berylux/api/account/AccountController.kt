@@ -54,7 +54,7 @@ class AccountController(
     )
     @ApiResponse(
         responseCode = "429",
-        description = "Too many tries for this account; `Retry-After` says how many seconds to wait",
+        description = "Too many tries for this account. `Retry-After` says how many seconds to wait.",
         content = [Content(mediaType = PROBLEM, schema = Schema(implementation = ProblemShape::class))],
     )
     fun delete(@AuthenticationPrincipal jwt: Jwt, @RequestBody request: DeleteAccountRequest): ResponseEntity<*> {
