@@ -69,6 +69,7 @@ erDiagram
         timestamptz closed_at
         date closed_on
         timestamptz updated_at
+        timestamptz closed_stored_at
     }
     achievement_unlocks {
         uuid user_id PK, FK
@@ -105,4 +106,4 @@ erDiagram
 
 ## The weekly leaderboard
 
-The view `weekly_leaderboard` gives the Lux each player earned in each week, from the cases they closed, for players who opted in. Weeks start on Monday and count game days, as on the app's Rivals board. Lux follows the app's rules: Easy 10, Medium 25, Hard 50; the daily case 1.5 times that with a half rounded up; the player's own challenges nothing. Drops don't take Lux off the board.
+The board is counted in the API, in `board/`, from one week of closes by players who opted in. It isn't stored. The week is the viewer's, from the Monday of their game day. Each player's closes count on their own game days. Lux follows the app's rules: Easy 10, Medium 25, Hard 50, the daily case 1.5 times that with a half rounded up, and the player's own challenges nothing. Only the first 5 closes of each game day count, with one daily case among them. They're ordered by `closed_stored_at`, when the server stored each close, never by a time the phone sent. A tie goes to whoever the server had at that Lux first. Drops don't take Lux off the board. The partial index `cases_closed_week` lets it read one week at a time. Until V6 this was the view `weekly_leaderboard`, which summed every close.

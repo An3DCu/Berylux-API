@@ -38,6 +38,9 @@ enum class Limit(val windows: List<Pair<Long, Duration>>) {
 
     /** Per account. A phone pushes when something changes. The day's cap bounds what one account can store. */
     SYNC_PUSH(listOf(30L to Duration.ofMinutes(1), 500L to Duration.ofDays(1))),
+
+    /** Per account. The board screen reads it when it opens and when it's pulled down. */
+    LEADERBOARD(listOf(30L to Duration.ofMinutes(1))),
     ;
 
     val longestWindow: Duration = windows.maxOf { it.second }

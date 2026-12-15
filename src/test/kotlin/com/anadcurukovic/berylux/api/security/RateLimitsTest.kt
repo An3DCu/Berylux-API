@@ -44,6 +44,15 @@ class RateLimitsTest {
     }
 
     @Test
+    fun `an account reads the board 30 times a minute`() {
+        takeAll(Limit.LEADERBOARD, "a", 30)
+        assertEquals(60, limits.take(Limit.LEADERBOARD, "a"))
+        // A minute on, the window starts again.
+        time.at(60.0)
+        takeAll(Limit.LEADERBOARD, "a", 30)
+    }
+
+    @Test
     fun `an account pushes 30 a minute and 500 a day`() {
         takeAll(Limit.SYNC_PUSH, "a", 30)
         assertEquals(60, limits.take(Limit.SYNC_PUSH, "a"))

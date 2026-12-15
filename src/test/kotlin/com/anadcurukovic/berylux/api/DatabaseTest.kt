@@ -149,33 +149,4 @@ class DatabaseTest(@Autowired private val db: JdbcClient) {
             assertEquals(0, left, table)
         }
     }
-
-    @Test
-    fun `the weekly board counts the Lux opted-in players earned, by the week they closed`() {
-        val sam = user(onLeaderboard = true, name = "Sam")
-        val kit = user(onLeaderboard = false, name = "Kit")
-
-        // The week of Monday 9 November: a Medium daily (25 x 1.5 = 37.5, rounded up to 38) on Thursday the
-        // 12th and an Easy (10) on Sunday the 15th: 48. An own challenge pays nothing.
-        insert(CaseRow(sam, challenge = firstChallenge("MEDIUM"), daily = true, closedOn = thursday))
-        insert(CaseRow(sam, challenge = firstChallenge("EASY"), closedOn = LocalDate.of(2026, 11, 15)))
-        insert(CaseRow(sam, custom = ownChallenge(sam), closedOn = LocalDate.of(2026, 11, 13)))
-        // Monday the 16th starts the next week: a Hard, 50. Dropped and open cases count for nothing.
-        insert(CaseRow(sam, challenge = firstChallenge("HARD"), closedOn = LocalDate.of(2026, 11, 16)))
-        insert(CaseRow(sam, challenge = firstChallenge("HARD"), status = "DROPPED", closedOn = null))
-        insert(CaseRow(sam, challenge = firstChallenge("HARD"), status = "OPEN", closedOn = null))
-        // Kit hasn't opted in.
-        insert(CaseRow(kit, challenge = firstChallenge("HARD"), closedOn = thursday))
-
-        val board = db.sql("select name, week_start, lux from weekly_leaderboard order by week_start")
-            .query { rs, _ -> Triple(rs.getString(1), rs.getObject(2, LocalDate::class.java), rs.getInt(3)) }
-            .list()
-        assertEquals(
-            listOf(
-                Triple("Sam", LocalDate.of(2026, 11, 9), 48),
-                Triple("Sam", LocalDate.of(2026, 11, 16), 50),
-            ),
-            board,
-        )
-    }
 }

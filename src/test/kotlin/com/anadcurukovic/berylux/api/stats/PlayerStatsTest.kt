@@ -222,24 +222,4 @@ class PlayerStatsTest(
             assertEquals(1, JsonPath.read<Int>(body, "$.stats.streak.current"))
         }
     }
-
-    @Test
-    fun `the weekly board counts a close as the rules do`() {
-        val player = register()
-        jdbc.sql("update profiles set on_leaderboard = true where user_id = :user").param("user", player.id).update()
-        // One close a week, from Monday 2 November: Easy, Medium, Hard, then the three as daily cases.
-        val kinds = listOf(false, true).flatMap { daily ->
-            listOf("EASY", "MEDIUM", "HARD").map { it to daily }
-        }
-        kinds.forEachIndexed { week, (difficulty, daily) ->
-            val monday = LocalDate.of(2026, 11, 2).plusWeeks(week.toLong())
-            player.case("CLOSED", "${monday}T10:00:00Z", challenge = builtIn(difficulty), daily = daily)
-        }
-
-        val board = jdbc.sql("select lux from weekly_leaderboard where user_id = :user order by week_start")
-            .param("user", player.id).query(Int::class.java).list()
-
-        assertEquals(kinds.map { (difficulty, daily) -> LuxRules.forCase(difficulty, daily) }, board)
-        assertEquals(listOf(10, 25, 50, 15, 38, 75), board)
-    }
 }

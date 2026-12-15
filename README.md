@@ -19,9 +19,8 @@ This is a work in progress. Version 0.2 adds accounts: register, log in, refresh
 - **Accounts:** register with the guest's profile, log in, log out and delete the account with everything in it.
 - **Tokens:** 15-minute HS256 access tokens and 30-day refresh tokens that work once. A copied refresh token that comes back ends its chain.
 - **Rate limits:** on register, log in, refresh and the delete password, per address and per account.
-- **Database:** PostgreSQL with eight tables and a weekly leaderboard view, built only through Flyway migrations.
+- **Database:** PostgreSQL, built only through Flyway migrations.
 - **Challenges:** the app's 56 built-in challenges, loaded from the same [`challenges.json`](src/main/resources/seed/challenges.json) with the same ids.
-- **Leaderboard view:** Lux by week for opted-in players, counted in SQL with the app's rules.
 - **Closed by default:** every route needs a signed-in player unless it's named in [`SecurityConfig`](src/main/kotlin/com/anadcurukovic/berylux/api/security/SecurityConfig.kt).
 - **One command:** Docker Compose runs the API and the database, both on this machine only.
 - **API docs:** the OpenAPI spec is committed as [`docs/openapi.yaml`](docs/openapi.yaml), and a test keeps it current. Swagger UI runs locally.
@@ -41,6 +40,7 @@ The full spec is [`docs/openapi.yaml`](docs/openapi.yaml).
 | DELETE | `/account` | Yes | Deletes the account and everything in it, after the password again |
 | GET | `/sync` | Yes | The player's changes since a cursor, oldest first, 500 at a time, with their Lux, rank and streak |
 | POST | `/sync` | Yes | Up to 100 changes from the phone, each checked and answered on its own |
+| GET | `/leaderboard` | Yes | This week's top 50 players on the board, and your own row |
 
 Every other route answers 401.
 
@@ -64,6 +64,8 @@ Nobody can reach the API without signing in, except where a route is named open.
 - A player keeps at most 500 own challenges.
 - A player keeps at most 50,000 cases. Every pull counts the player's numbers from all of them.
 - Only the app's 17 commendations can be stored.
+- A board row shows the place, name, sigil, the week's Lux and whether it's you, and nothing else. A test pins those fields.
+- The board counts at most the first 5 closes of each game day, one of them daily. A player can't put more on it than the app lets them earn.
 - Register says when an email can't be used. Without sending email, it can't keep that secret.
 
 - Access tokens are HS256 JWTs that last 15 minutes. They name the player's id and nothing else.
@@ -83,6 +85,7 @@ The sign-in routes are rate limited per address or email, and the signed-in ones
 | `DELETE /account` | — | 5 password tries in 15 minutes |
 | `GET /sync` | — | 60 a minute |
 | `POST /sync` | — | 30 a minute, 500 a day |
+| `GET /leaderboard` | — | 30 a minute |
 
 The limits are kept in memory, in caches of at most 50,000 addresses or emails each. A flood of new addresses can't fill the memory. The address is the connection's own: behind a reverse proxy, the proxy's forwarded address will have to be trusted first.
 
@@ -90,7 +93,7 @@ Deleting an account asks for the password again. A stolen access token alone can
 
 ## Database
 
-Nine tables and one view. Every change goes through a migration in [`db/migration`](src/main/resources/db/migration). The columns are in [`docs/erd.md`](docs/erd.md).
+Nine tables. Every change goes through a migration in [`db/migration`](src/main/resources/db/migration). The columns are in [`docs/erd.md`](docs/erd.md).
 
 ```mermaid
 erDiagram
@@ -109,7 +112,6 @@ erDiagram
 - **cases:** each names one challenge, built-in or the player's own. A closed case has the day it was closed on.
 - **sync_changes:** the change log a phone reads from its last cursor.
 - **sync_batches:** each push's key and the answer it got, kept 30 days. A batch sent again gets the same answer.
-- **weekly_leaderboard:** a view, not a table. Lux is never stored.
 
 ## Tech stack
 
@@ -125,7 +127,7 @@ erDiagram
 
 ## Architecture
 
-Two filters come first: one turns away bodies over their route's limit, the next counts tries on the sign-in routes. Then Spring Security turns away any route that isn't open without a valid access token for an account that still exists. Behind it, the account and sync routes talk to PostgreSQL through `JdbcClient`, and the leaderboard will too. Flyway owns the schema. The app's rules for Lux, ranks and streaks are ported to Kotlin, and the weekly board counts Lux in a SQL view. Both count from the cases.
+Two filters come first: one turns away bodies over their route's limit, the next counts tries on the sign-in routes. Then Spring Security turns away any route that isn't open without a valid access token for an account that still exists. Behind it, the account, sync and board routes talk to PostgreSQL through `JdbcClient`. Flyway owns the schema. The app's rules for Lux, ranks and streaks are ported to Kotlin. The player's numbers and the weekly board both count from the cases. Neither is stored.
 
 ```mermaid
 flowchart LR
@@ -137,6 +139,8 @@ flowchart LR
   Sec --> Sync[Pull and push]
   Auth --> Data[JdbcClient]
   Sync --> Data
+  Sec --> Board[Weekly board]
+  Board --> Data
   Data --> Db[(PostgreSQL 18)]
   Flyway[Flyway migrations] --> Db
 ```
@@ -145,13 +149,14 @@ flowchart LR
 src/main/kotlin/com/anadcurukovic/berylux/api/
   account/             register, log in, refresh, log out, delete
   security/            the open routes, tokens, password hashing, rate limits
+  board/               the weekly leaderboard and what it believes
   stats/               Lux, ranks and streaks, by the app's rules
   sync/                the change log, the pull, the push and its rules
   web/                 the body limit and the problem answers
 src/main/kotlin/db/migration/
                        the migration that loads the challenges
 src/main/resources/
-  db/migration/        the tables and the leaderboard view
+  db/migration/        the tables and their indexes
   seed/                challenges.json, the same file as the app's
 src/test/              Testcontainers tests against PostgreSQL 18
 docs/                  the ERD and the OpenAPI spec
@@ -226,8 +231,10 @@ The same command CI runs. Testcontainers starts its own PostgreSQL 18 for the te
 | Decision | Why | Trade-off |
 |---|---|---|
 | Closed by default | A new route stays private until it's named in `SecurityConfig` | Every open route needs a line there, and the PR says what it opens |
-| Lux counted from the cases, never stored | The phone can't claim Lux. There's one total, the server's | The Lux rules live in the app, in `stats/` and in the board's view, and all three change together |
+| Lux counted from the cases, never stored | The phone can't claim Lux. There's one total, the server's | The Lux rules live in the app and in `stats/`, and both change together |
 | Lux replayed in order, floored at 0 at each step | It matches the phone, where a drop at 0 Lux costs nothing | Every pull reads all of the player's closed and dropped cases |
+| The board believes 5 closes a game day | No more than the app lets a player earn reaches a board other players see | A player's own Lux and their board Lux can differ. Backdated closes still count, up to the cap |
+| The board orders by when the server stored a close | The phone sets `closed_at`, and a backdated one would win every tie | A close synced late counts as reached late |
 | Ids made on the phone (UUIDs) | A case can be made offline and synced later without renumbering | 16-byte keys instead of 8 |
 | Spring Data JDBC and `JdbcClient` over JPA | Plain tables, and sync needs SQL I can read | More mapping written by hand |
 | The app's `challenges.json`, same ids | A case points at the same challenge on both sides | The file is copied; a change goes in both repos |
@@ -240,7 +247,7 @@ The same command CI runs. Testcontainers starts its own PostgreSQL 18 for the te
 
 ## Limitations
 
-- No leaderboard yet.
+- Names on the board aren't checked by anyone. A player sees what another typed.
 - The app signs in, but doesn't sync yet.
 - No email verification and no password reset: they need a mail service.
 - Not hosted. It runs on your own machine.
