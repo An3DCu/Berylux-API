@@ -30,7 +30,7 @@ enum class Limit(val windows: List<Pair<Long, Duration>>) {
     /** Per address. A phone refreshes once every 15 minutes. */
     REFRESH(listOf(10L to Duration.ofMinutes(1))),
 
-    /** Per account: a stolen access token can't be used to guess the password on the delete route. */
+    /** Per account, delete and reset together: a stolen access token can't be used to guess the password. */
     DELETE_ACCOUNT(listOf(5L to Duration.ofMinutes(15))),
 
     /** Per account. A phone pulls when it opens and after it pushes. */

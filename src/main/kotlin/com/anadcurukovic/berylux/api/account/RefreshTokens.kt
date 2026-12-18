@@ -35,9 +35,11 @@ class RefreshTokens(private val jdbc: JdbcClient, private val clock: Clock) {
     fun rotate(token: String): Refresh {
         val row = jdbc.sql(
             """
-            select id, user_id, family_id, expires_at, revoked_at, used_at
-            from refresh_tokens where token_hash = :hash
-            for update
+            select t.id, t.user_id, t.family_id, t.expires_at, t.revoked_at, t.used_at,
+                coalesce(t.created_at < u.tokens_from, false) as before_reset
+            from refresh_tokens t join users u on u.id = t.user_id
+            where t.token_hash = :hash
+            for update of t
             """,
         )
             .param("hash", hash(token))
@@ -47,7 +49,9 @@ class RefreshTokens(private val jdbc: JdbcClient, private val clock: Clock) {
                     userId = rs.getObject("user_id", UUID::class.java),
                     familyId = rs.getObject("family_id", UUID::class.java),
                     expiresAt = rs.getObject("expires_at", OffsetDateTime::class.java),
-                    revoked = rs.getObject("revoked_at") != null,
+                    // A token made before the account's last reset counts as revoked: a refresh that
+                    // was running during the reset can leave one the reset's revoke didn't see.
+                    revoked = rs.getObject("revoked_at") != null || rs.getBoolean("before_reset"),
                     used = rs.getObject("used_at") != null,
                 )
             }

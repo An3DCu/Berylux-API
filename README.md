@@ -41,6 +41,7 @@ The full spec is [`docs/openapi.yaml`](docs/openapi.yaml).
 | POST | `/auth/refresh` | No | Trades a refresh token for the next pair. The one sent stops working |
 | POST | `/auth/logout` | Yes | Ends this phone's chain of refresh tokens |
 | DELETE | `/account` | Yes | Deletes the account and everything in it, after the password again |
+| POST | `/account/reset` | Yes | Starts the account's file over from this phone, after the password again. Every other phone is signed out |
 | GET | `/sync` | Yes | The player's changes since a cursor, oldest first, 500 at a time, with their Lux, rank and streak |
 | POST | `/sync` | Yes | Up to 100 changes from the phone, each checked and answered on its own |
 | GET | `/leaderboard` | Yes | This week's top 50 players on the board, and your own row |
@@ -71,7 +72,7 @@ Nobody can reach the API without signing in, except where a route is named open.
 - The board counts at most the first 5 closes of each game day, one of them daily. A player can't put more on it than the app lets them earn.
 - Register says when an email can't be used. Without sending email, it can't keep that secret.
 
-- Access tokens are HS256 JWTs that last 15 minutes. They carry the player's id, and no email or name.
+- Access tokens are HS256 JWTs that last 15 minutes. They carry the player's id and when they were issued, to the millisecond, and no email or name.
 - The API won't start without a signing secret of at least 32 random bytes.
 - Refresh tokens are 32 random bytes, stored only as their SHA-256, and last 30 days.
 - Each refresh replaces the refresh token. An old one that comes back ends its whole chain, and that phone signs in again.
@@ -85,7 +86,7 @@ The sign-in routes are rate limited per address or email, and the signed-in ones
 | `POST /auth/register` | 3 an hour, 10 a day | — |
 | `POST /auth/login` | 5 a minute, 20 an hour | 5 tries in 15 minutes, whether or not the email has an account |
 | `POST /auth/refresh` | 10 a minute | — |
-| `DELETE /account` | — | 5 password tries in 15 minutes |
+| `DELETE /account` and `POST /account/reset` | — | 5 password tries in 15 minutes, for both together |
 | `GET /sync` | — | 60 a minute |
 | `POST /sync` | — | 30 a minute, 500 a day |
 | `GET /leaderboard` | — | 30 a minute |
@@ -93,6 +94,8 @@ The sign-in routes are rate limited per address or email, and the signed-in ones
 The limits are kept in memory, in caches of at most 50,000 addresses or emails each. A flood of new addresses can't fill the memory. The address is the connection's own: behind a reverse proxy, the proxy's forwarded address will have to be trusted first.
 
 Deleting an account asks for the password again. A stolen access token alone can't delete anything, and gets 5 guesses at the password in 15 minutes. The account and everything in it go in one statement, through the foreign keys' cascades. Every signed-in request checks the account still exists: a deleted account's access token stops at once, not 15 minutes later.
+
+Starting an account over from a phone asks for the password again too, on the same 5 tries. The account's cases, own challenges and commendations are deleted. Each delete is logged for the account's other phones. The profile becomes the phone's, off the board. Every other phone is signed out at once. Their refresh tokens are revoked. The same check refuses an access token issued before the reset. The phone that reset gets a fresh pair.
 
 ## Database
 
@@ -130,7 +133,7 @@ erDiagram
 
 ## Architecture
 
-Two filters come first: one turns away bodies over their route's limit, the next counts tries on the sign-in routes. Then Spring Security turns away any route that isn't open without a valid access token for an account that still exists. Behind it, the account, sync and board routes talk to PostgreSQL through `JdbcClient`. Flyway owns the schema. The app's rules for Lux, ranks and streaks are ported to Kotlin. The player's numbers and the weekly board both count from the cases. Neither is stored.
+Two filters come first: one turns away bodies over their route's limit, the next counts tries on the sign-in routes. Then Spring Security turns away any route that isn't open without a valid access token for an account that still exists, issued after the account's last reset. Behind it, the account, sync and board routes talk to PostgreSQL through `JdbcClient`. Flyway owns the schema. The app's rules for Lux, ranks and streaks are ported to Kotlin. The player's numbers and the weekly board both count from the cases. Neither is stored.
 
 ```mermaid
 flowchart LR

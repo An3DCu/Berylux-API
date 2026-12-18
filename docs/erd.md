@@ -19,6 +19,7 @@ erDiagram
         text email UK
         text password_hash
         timestamptz created_at
+        timestamptz tokens_from
     }
     refresh_tokens {
         uuid id PK
@@ -101,6 +102,7 @@ erDiagram
 - **A case is about one challenge**, a built-in one or the player's own, never both. A closed case has the game day it was closed on, and only a closed case has one.
 - **An own challenge that's deleted is kept** with `deleted_at`. That's how the deletion reaches the player's other phones.
 - **Deleting an account** deletes everything that was theirs, through `on delete cascade`.
+- **A reset** deletes the account's cases, own challenges and commendations. Each delete is logged. The profile becomes the phone's. Own challenges go outright here. The phone sends its file again with new ids. `users.tokens_from` is when it happened. An access token issued before it is refused.
 - **`sync_changes`** lists every change in order. A phone's cursor is the last `seq` it has seen.
 - **`sync_batches`** keeps each push's key per player, with the SHA-256 of its changes and the answer it got. The same key with the same changes gets that answer again. With other changes it's refused. Keys go after 30 days.
 

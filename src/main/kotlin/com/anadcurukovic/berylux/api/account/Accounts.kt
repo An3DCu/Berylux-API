@@ -5,6 +5,8 @@ import com.anadcurukovic.berylux.api.sync.SyncLog
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import org.springframework.transaction.annotation.Transactional
+import java.time.Instant
+import java.time.OffsetDateTime
 import java.util.UUID
 
 /** Accounts and their profiles in PostgreSQL. */
@@ -48,11 +50,21 @@ class Accounts(private val jdbc: JdbcClient, private val sync: SyncLog) {
             .optional()
             .orElse(null)
 
-    fun exists(userId: UUID): Boolean =
-        jdbc.sql("select exists (select 1 from users where id = :id)")
+    /**
+     * Whether a token issued at [issuedAt] still speaks for the account: the account exists, and no
+     * reset came after the token.
+     */
+    fun acceptsTokenIssuedAt(userId: UUID, issuedAt: Instant?): Boolean {
+        val from = jdbc.sql("select tokens_from from users where id = :id")
             .param("id", userId)
-            .query(Boolean::class.java)
-            .single()
+            .query { rs, _ -> TokensFrom(rs.getObject("tokens_from", OffsetDateTime::class.java)?.toInstant()) }
+            .optional()
+            .orElse(null)
+            ?: return false
+        return from.at == null || issuedAt != null && !issuedAt.isBefore(from.at)
+    }
+
+    private data class TokensFrom(val at: Instant?)
 
     /**
      * Deletes the account and everything that was theirs. One statement, in one transaction: the
