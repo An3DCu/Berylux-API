@@ -35,6 +35,7 @@ class PublicSurfaceTest(@Autowired private val mvc: MockMvc) {
         BodyRoute(HttpMethod.POST, "/auth/refresh", "refreshToken"),
         BodyRoute(HttpMethod.POST, "/auth/logout", "refreshToken"),
         BodyRoute(HttpMethod.DELETE, "/account", "password"),
+        BodyRoute(HttpMethod.POST, "/account/reset", "password"),
         BodyRoute(HttpMethod.POST, "/sync", "key", limit = 64 * 1024),
     )
 

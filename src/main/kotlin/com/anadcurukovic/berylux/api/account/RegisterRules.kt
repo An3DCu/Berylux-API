@@ -39,28 +39,34 @@ object RegisterRules {
         val problems = buildMap {
             emailProblem(request.email)?.let { put("email", it) }
             passwordProblem(request.password)?.let { put("password", it) }
-            if (profile == null) {
-                put("profile", MISSING)
-            } else {
-                nameProblem(profile.name)?.let { put("profile.name", it) }
-                if (profile.sigilSeed == null) put("profile.sigilSeed", MISSING)
-                if (profile.pickSeed == null) put("profile.pickSeed", MISSING)
-                timeZoneProblem(profile.timeZone)?.let { put("profile.timeZone", it) }
-                hourProblem(profile.dayStartHour)?.let { put("profile.dayStartHour", it) }
-            }
+            putAll(profileProblems(profile))
         }
         if (problems.isNotEmpty() || profile == null) return Checked.Invalid(problems)
+        val phone = PhoneProfile.of(profile)
         return Checked.Valid(
             NewAccount(
                 email = checkNotNull(request.email).trim().lowercase(),
                 password = checkNotNull(request.password),
-                name = cleanName(checkNotNull(profile.name)),
-                sigilSeed = checkNotNull(profile.sigilSeed),
-                pickSeed = checkNotNull(profile.pickSeed),
-                timeZone = checkNotNull(profile.timeZone),
-                dayStartHour = checkNotNull(profile.dayStartHour),
+                name = phone.name,
+                sigilSeed = phone.sigilSeed,
+                pickSeed = phone.pickSeed,
+                timeZone = phone.timeZone,
+                dayStartHour = phone.dayStartHour,
             ),
         )
+    }
+
+    /** Each missing or wrong field of a profile from a phone, named under `profile.`. Register and reset share it. */
+    fun profileProblems(profile: ProfileFields?): Map<String, String> = buildMap {
+        if (profile == null) {
+            put("profile", MISSING)
+        } else {
+            nameProblem(profile.name)?.let { put("profile.name", it) }
+            if (profile.sigilSeed == null) put("profile.sigilSeed", MISSING)
+            if (profile.pickSeed == null) put("profile.pickSeed", MISSING)
+            timeZoneProblem(profile.timeZone)?.let { put("profile.timeZone", it) }
+            hourProblem(profile.dayStartHour)?.let { put("profile.dayStartHour", it) }
+        }
     }
 
     fun cleanName(name: String): String = name.trim().replace(SPACES, " ")
@@ -127,4 +133,24 @@ object RegisterRules {
 
     private const val MISSING = "missing"
     private const val TOO_LONG = "too_long"
+}
+
+/** A phone's profile, checked: what register and reset store. */
+data class PhoneProfile(
+    val name: String,
+    val sigilSeed: Long,
+    val pickSeed: Long,
+    val timeZone: String,
+    val dayStartHour: Int,
+) {
+    companion object {
+        /** A profile [RegisterRules.profileProblems] found nothing wrong with, its name cleaned. */
+        fun of(profile: ProfileFields): PhoneProfile = PhoneProfile(
+            name = RegisterRules.cleanName(checkNotNull(profile.name)),
+            sigilSeed = checkNotNull(profile.sigilSeed),
+            pickSeed = checkNotNull(profile.pickSeed),
+            timeZone = checkNotNull(profile.timeZone),
+            dayStartHour = checkNotNull(profile.dayStartHour),
+        )
+    }
 }

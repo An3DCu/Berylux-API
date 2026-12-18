@@ -72,6 +72,8 @@ class AccessTokens(private val encoder: JwtEncoder, private val clock: Clock) {
             .issuer(ISSUER)
             .subject(userId.toString())
             .issuedAt(now)
+            // `iat` has whole seconds. A reset compares issue times to the millisecond.
+            .claim(ISSUED_MS, now.toEpochMilli())
             .expiresAt(now.plus(LIFETIME))
             .id(UUID.randomUUID().toString())
             .build()
@@ -81,6 +83,9 @@ class AccessTokens(private val encoder: JwtEncoder, private val clock: Clock) {
 
     companion object {
         const val ISSUER = "berylux-api"
+
+        /** When the token was issued, in milliseconds since 1970. */
+        const val ISSUED_MS = "issued_ms"
         val LIFETIME: Duration = Duration.ofMinutes(15)
     }
 }
