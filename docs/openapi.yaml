@@ -744,6 +744,19 @@ components:
         cursor:
           type: integer
           format: int64
+        fileStartedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: "When the account's file started: at register, then at each\
+            \ reset"
+        hasFile:
+          type:
+          - boolean
+          - "null"
+          description: "Whether the account has a case, an own challenge not deleted,\
+            \ or a commendation"
         more:
           type: boolean
         stats:
@@ -881,6 +894,15 @@ components:
           format: int64
           description: Seconds the access token lasts
           example: 900
+        fileStartedAt:
+          type: string
+          format: date-time
+          description: "When the account's new file started, as every pull will say"
+        profileUpdatedAt:
+          type: string
+          format: date-time
+          description: The profile's new time. The phone's next profile push has to
+            be later.
         refreshExpiresIn:
           type: integer
           format: int64

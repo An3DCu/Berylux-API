@@ -53,9 +53,30 @@ data class Change(
     val commendation: CommendationState? = null,
 )
 
+/** When the account's file started, and whether it holds anything. */
+data class FileState(val startedAt: OffsetDateTime, val any: Boolean)
+
 /** The things the change log points at, as they are now. Every query is the player's own. */
 @Repository
 class SyncStates(private val jdbc: JdbcClient) {
+    /** Null if the account is gone. A deleted own challenge isn't a file: its cases went with it. */
+    fun file(userId: UUID): FileState? =
+        jdbc.sql(
+            """
+            select u.file_started_at,
+                exists (select 1 from cases where user_id = u.id)
+                    or exists (select 1 from custom_challenges where user_id = u.id and deleted_at is null)
+                    or exists (select 1 from achievement_unlocks where user_id = u.id) as any_thing
+            from users u where u.id = :user
+            """,
+        )
+            .param("user", userId)
+            .query { rs, _ ->
+                FileState(rs.getObject("file_started_at", OffsetDateTime::class.java), rs.getBoolean("any_thing"))
+            }
+            .optional()
+            .orElse(null)
+
     fun profile(userId: UUID): ProfileState? =
         jdbc.sql("select * from profiles where user_id = :user")
             .param("user", userId)
