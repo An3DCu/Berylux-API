@@ -9,7 +9,11 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import java.util.UUID
+
+/** Where the phone's next pull starts, and the times it keeps from the reset. */
+data class ResetDone(val cursor: Long, val fileStartedAt: OffsetDateTime, val profileUpdatedAt: OffsetDateTime)
 
 /**
  * Starts an account's file over from a phone. A push can't. It never deletes a case or a
@@ -28,16 +32,18 @@ class AccountReset(
      * account's other phones. Own challenges go outright. A phone sends its file again with new
      * ids. The profile becomes the phone's, off the board. Stored push answers go. Every sign-in
      * ends. Refresh tokens are revoked. An access token issued before now is refused.
-     * Returns the change log's position after all this, or null if the account is gone.
+     * Returns the change log's position after all this, the file's new start and the profile's new
+     * time, or null if the account is gone.
      */
     @Transactional
-    fun reset(userId: UUID, profile: PhoneProfile): Long? {
+    fun reset(userId: UUID, profile: PhoneProfile): ResetDone? {
         if (!writes.lockPlayer(userId)) return null
         // Cases first: deleting an own challenge would take its cases by the foreign key, unlogged.
         deleteLogged(userId, SyncKind.CASE, DELETE_CASES)
         deleteLogged(userId, SyncKind.OWN_CHALLENGE, DELETE_OWN_CHALLENGES)
         deleteLogged(userId, SyncKind.COMMENDATION, DELETE_COMMENDATIONS)
-        val now = OffsetDateTime.now(clock).withOffsetSameInstant(ZoneOffset.UTC)
+        // Microseconds, as PostgreSQL keeps them: the answer equals what a pull reads back later.
+        val now = OffsetDateTime.now(clock).withOffsetSameInstant(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS)
         jdbc.sql(
             """
             update profiles set name = :name, sigil_seed = :sigilSeed, pick_seed = :pickSeed,
@@ -60,14 +66,15 @@ class AccountReset(
             .param("now", now)
             .param("user", userId)
             .update()
-        jdbc.sql("update users set tokens_from = :from where id = :user")
-            .param("from", now)
+        jdbc.sql("update users set tokens_from = :now, file_started_at = :now where id = :user")
+            .param("now", now)
             .param("user", userId)
             .update()
-        return jdbc.sql("select coalesce(max(seq), 0) from sync_changes where user_id = :user")
+        val cursor = jdbc.sql("select coalesce(max(seq), 0) from sync_changes where user_id = :user")
             .param("user", userId)
             .query(Long::class.java)
             .single()
+        return ResetDone(cursor = cursor, fileStartedAt = now, profileUpdatedAt = now)
     }
 
     /** Runs [deleteReturningIds], one of the statements below, and logs a delete of [kind] for each id. */

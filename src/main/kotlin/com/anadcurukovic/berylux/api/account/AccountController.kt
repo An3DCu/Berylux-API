@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
+import java.time.OffsetDateTime
 import java.util.UUID
 
 data class DeleteAccountRequest(
@@ -51,6 +52,10 @@ data class ResetAnswer(
     val refreshExpiresIn: Long,
     @field:Schema(description = "The change log's position after the reset. The phone's next pull starts here.")
     val cursor: Long,
+    @field:Schema(description = "When the account's new file started, as every pull will say")
+    val fileStartedAt: OffsetDateTime,
+    @field:Schema(description = "The profile's new time. The phone's next profile push has to be later.")
+    val profileUpdatedAt: OffsetDateTime,
 )
 
 @RestController
@@ -144,7 +149,7 @@ class AccountController(
     }
 
     private fun startOver(userId: UUID, profile: PhoneProfile): ResponseEntity<*> {
-        val cursor = reset.reset(userId, profile) ?: return Problems.signInAgain()
+        val done = reset.reset(userId, profile) ?: return Problems.signInAgain()
         return ResponseEntity.ok()
             .cacheControl(CacheControl.noStore())
             .header(HttpHeaders.PRAGMA, "no-cache")
@@ -154,7 +159,9 @@ class AccountController(
                     expiresIn = AccessTokens.LIFETIME.seconds,
                     refreshToken = refreshTokens.start(userId),
                     refreshExpiresIn = RefreshTokens.LIFETIME.seconds,
-                    cursor = cursor,
+                    cursor = done.cursor,
+                    fileStartedAt = done.fileStartedAt,
+                    profileUpdatedAt = done.profileUpdatedAt,
                 ),
             )
     }

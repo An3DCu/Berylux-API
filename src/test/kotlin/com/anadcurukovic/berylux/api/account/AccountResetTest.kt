@@ -186,10 +186,12 @@ class AccountResetTest(
         fill(other)
         val otherPhone = anotherPhone(other)
         val before = rowsOf(other)
+        val otherFileStart = pull(other.access).let { JsonPath.read<String>(it, "$.fileStartedAt") }
 
         reset(resetting).andExpect { status { isOk() } }
 
         assertEquals(before, rowsOf(other))
+        assertEquals(otherFileStart, JsonPath.read<String>(pull(other.access), "$.fileStartedAt"))
         val tokensFrom = jdbc.sql("select tokens_from from users where id = :id")
             .param("id", other.id)
             .query { rs, _ -> Optional.ofNullable(rs.getObject(1)) }

@@ -42,7 +42,7 @@ The full spec is [`docs/openapi.yaml`](docs/openapi.yaml).
 | POST | `/auth/logout` | Yes | Ends this phone's chain of refresh tokens |
 | DELETE | `/account` | Yes | Deletes the account and everything in it, after the password again |
 | POST | `/account/reset` | Yes | Starts the account's file over from this phone, after the password again. Every other phone is signed out |
-| GET | `/sync` | Yes | The player's changes since a cursor, oldest first, 500 at a time, with their Lux, rank and streak |
+| GET | `/sync` | Yes | The player's changes since a cursor, oldest first, 500 at a time, with their Lux, rank and streak. Also when the account's file started, and whether it holds anything |
 | POST | `/sync` | Yes | Up to 100 changes from the phone, each checked and answered on its own |
 | GET | `/leaderboard` | Yes | This week's top 50 players on the board, and your own row |
 
@@ -95,7 +95,9 @@ The limits are kept in memory, in caches of at most 50,000 addresses or emails e
 
 Deleting an account asks for the password again. A stolen access token alone can't delete anything, and gets 5 guesses at the password in 15 minutes. The account and everything in it go in one statement, through the foreign keys' cascades. Every signed-in request checks the account still exists: a deleted account's access token stops at once, not 15 minutes later.
 
-Starting an account over from a phone asks for the password again too, on the same 5 tries. The account's cases, own challenges and commendations are deleted. Each delete is logged for the account's other phones. The profile becomes the phone's, off the board. Every other phone is signed out at once. Their refresh tokens are revoked. The same check refuses an access token issued before the reset. The phone that reset gets a fresh pair.
+Starting an account over from a phone asks for the password again too, on the same 5 tries. The account's cases, own challenges and commendations are deleted. Each delete is logged for the account's other phones. The profile becomes the phone's, off the board. Every other phone is signed out at once. Their refresh tokens are revoked. The same check refuses an access token issued before the reset. The phone that reset gets a fresh pair, with when the new file started and the profile's new time.
+
+Every pull says when the account's file started: at register, then again at each reset. A phone that sees a different start than the one it kept knows another phone started the file over. Every pull also says whether the account holds a case, an own challenge not deleted, or a commendation. Both come from one lookup by the account's id.
 
 ## Database
 
