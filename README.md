@@ -8,20 +8,22 @@ The server for [Berylux](https://github.com/An3DCu/Berylux): accounts, sync and 
 
 ## Overview
 
-Berylux hands you a few challenges every day and keeps score of the ones you close. The app works fully offline, as a guest. This API is what signing in will add: your cases on every phone you use, and a weekly board to compare Lux with other players who opt in.
+Berylux hands you a few challenges every day and keeps score of the ones you close. The app works fully offline, as a guest. This API is what signing in adds: your cases on every phone you use, and a weekly board to compare Lux with other players who opt in.
 
 The phone stays the source of what you did. The server is the source of what it's worth. Cases get their ids on the phone. They can be made offline and synced later. The server counts Lux from the cases themselves, with the app's rules, and never takes a total from the phone.
 
-This is a work in progress. Version 0.3 adds sync and the weekly board: a pull and a push, each player's Lux, rank and streak counted on the server, and the week's top 50. Google sign-in is built, and comes with the next version ([roadmap](#roadmap)).
+This is a work in progress. Version 0.4 adds Google sign-in. It also lets a player start their account over from a phone's file. Hosting comes next ([roadmap](#roadmap)).
 
-## Features in api-v0.3
+## Features in api-v0.4
 
 - **Accounts:** register with the guest's profile, log in, log out and delete the account with everything in it.
+- **Google sign-in:** the API checks Google's ID token itself. Each token is accepted once. It's off until the server has a client ID.
+- **Starting over:** one phone's file replaces the account's. Every other phone is signed out.
 - **Tokens:** 15-minute HS256 access tokens and 30-day refresh tokens that work once. A copied refresh token that comes back ends its chain.
-- **Sync:** a pull of every change since a cursor, and a push of up to 100 changes, each answered on its own. A batch sent again with its key changes nothing.
+- **Sync:** a pull of every change since a cursor, and a push of up to 100 changes, each answered on its own. A batch sent again with its key changes nothing. Every pull says when the account's file started.
 - **Counted on the server:** each player's Lux, rank and streak, from their own cases by the app's rules, with every pull.
 - **Weekly board:** the top 50 players who opted in, in the viewer's week, and your own row.
-- **Rate limits:** on register, log in, Google sign-in, refresh, the delete password, sync and the board, per address and per account.
+- **Rate limits:** on register, log in, Google sign-in, refresh, deleting an account, starting one over, sync and the board, per address and per account.
 - **Database:** PostgreSQL, built only through Flyway migrations.
 - **Challenges:** the app's 56 built-in challenges, loaded from the same [`challenges.json`](src/main/resources/seed/challenges.json) with the same ids.
 - **Closed by default:** every route needs a signed-in player unless it's named in [`SecurityConfig`](src/main/kotlin/com/anadcurukovic/berylux/api/security/SecurityConfig.kt).
@@ -270,7 +272,7 @@ The same command CI runs. Testcontainers starts its own PostgreSQL 18 for the te
 ## Limitations
 
 - Names on the board aren't checked by anyone. A player sees what another typed.
-- The app can't sign in with Google yet. It reaches the API from debug builds only.
+- The app reaches the API from debug builds only.
 - Google checked an address outside Gmail at some point, and it may have a new owner since. The first Google account to use it here keeps it.
 - The server trusts the times and the daily flag a phone sends. A backdated close can lengthen a streak. On the board, the caps bound what it can win.
 - No email verification and no password reset: they need a mail service.
@@ -282,7 +284,8 @@ The same command CI runs. Testcontainers starts its own PostgreSQL 18 for the te
 
 - [x] **api-v0.2 Accounts:** register, log in, refresh, log out and delete account, with the security above.
 - [x] **api-v0.3 Sync and leaderboard:** pull changes since a cursor, push batched writes, Lux, ranks and streaks on the server, and the weekly board.
-- [ ] **api-v0.4 Google sign-in:** the API checks Google ID tokens.
+- [x] **api-v0.4 Google sign-in:** the API checks Google ID tokens, and a phone can start an account over.
+- [ ] **Hosting:** on a server, over HTTPS only.
 
 ## Credits and license
 

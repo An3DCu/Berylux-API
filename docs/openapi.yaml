@@ -5,7 +5,7 @@ info:
     name: Apache 2.0
     url: https://www.apache.org/licenses/LICENSE-2.0
   title: Berylux API
-  version: 0.3.0
+  version: 0.4.0
 servers:
 - description: Generated server url
   url: http://localhost
