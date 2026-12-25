@@ -35,7 +35,8 @@ class AuthController(
     private val refreshTokens: RefreshTokens,
     private val limits: RateLimits,
 ) {
-    // Checked when an email has no account: an unknown email costs the same hash as a wrong password.
+    // Checked when an email has no password: an unknown email, or a Google account's, costs the same hash
+    // as a wrong password.
     private val standIn = hasher.hash(UUID.randomUUID().toString())
 
     @PostMapping("/register")
@@ -77,7 +78,7 @@ class AuthController(
     )
     @ApiResponse(
         responseCode = "401",
-        description = "The same answer for a wrong password and an unknown email",
+        description = "The same answer for a wrong password, an unknown email and a Google account's",
         content = [Content(mediaType = PROBLEM, schema = Schema(implementation = ProblemShape::class))],
     )
     @ApiResponse(
@@ -104,9 +105,9 @@ class AuthController(
 
     private fun signIn(email: String, password: String): ResponseEntity<*> {
         val account = accounts.credentials(email)
-        val signedIn = account != null && passwordMatches(password, account.passwordHash)
-        if (account == null) passwordMatches(password, standIn)
-        return if (account != null && signedIn) {
+        val hash = account?.passwordHash
+        val matches = passwordMatches(password, hash ?: standIn)
+        return if (account != null && hash != null && matches) {
             tokens(HttpStatus.OK, account.userId, refreshTokens.start(account.userId))
         } else {
             Problems.wrongCredentials()

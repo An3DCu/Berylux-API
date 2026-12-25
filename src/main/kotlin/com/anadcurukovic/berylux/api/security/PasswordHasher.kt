@@ -20,7 +20,9 @@ class PasswordHasher {
     fun matches(password: String, hash: String): Boolean = oneAtATime { encoder.matches(password, hash) }
 
     private fun <T> oneAtATime(work: () -> T): T {
-        if (!permits.tryAcquire(WAIT_SECONDS, TimeUnit.SECONDS)) throw ServerBusyException()
+        if (!permits.tryAcquire(WAIT_SECONDS, TimeUnit.SECONDS)) {
+            throw ServerBusyException("Too many passwords being hashed at once")
+        }
         try {
             return work()
         } finally {
@@ -38,5 +40,5 @@ class PasswordHasher {
     }
 }
 
-/** Every slot for a password hash stayed taken for the whole wait. */
-class ServerBusyException : RuntimeException("Too many passwords being hashed at once")
+/** Not the caller's fault, and worth trying again shortly: it answers 503. */
+class ServerBusyException(message: String) : RuntimeException(message)

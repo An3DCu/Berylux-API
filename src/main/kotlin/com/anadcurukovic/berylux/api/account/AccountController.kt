@@ -2,8 +2,8 @@ package com.anadcurukovic.berylux.api.account
 
 import com.anadcurukovic.berylux.api.security.AccessTokens
 import com.anadcurukovic.berylux.api.security.Limit
-import com.anadcurukovic.berylux.api.security.PasswordHasher
 import com.anadcurukovic.berylux.api.security.RateLimits
+import com.anadcurukovic.berylux.api.web.GoogleProblems
 import com.anadcurukovic.berylux.api.web.ProblemShape
 import com.anadcurukovic.berylux.api.web.Problems
 import io.swagger.v3.oas.annotations.Operation
@@ -27,13 +27,17 @@ import java.time.OffsetDateTime
 import java.util.UUID
 
 data class DeleteAccountRequest(
-    @field:Schema(requiredMode = REQUIRED, description = "Asked again: an access token alone can't delete an account")
+    @field:Schema(description = "Asked again: an access token alone can't delete an account")
     val password: String? = null,
+    @field:Schema(description = "In the password's place for a Google account: a token from signing in again just now")
+    val googleIdToken: String? = null,
 )
 
 data class ResetAccountRequest(
-    @field:Schema(requiredMode = REQUIRED, description = "Asked again: an access token alone can't start a file over")
+    @field:Schema(description = "Asked again: an access token alone can't start a file over")
     val password: String? = null,
+    @field:Schema(description = "In the password's place for a Google account: a token from signing in again just now")
+    val googleIdToken: String? = null,
     @field:Schema(requiredMode = REQUIRED, description = "The phone's profile, which replaces the account's")
     val profile: ProfileFields? = null,
 )
@@ -63,7 +67,7 @@ data class ResetAnswer(
 @Tag(name = "Accounts")
 class AccountController(
     private val accounts: Accounts,
-    private val hasher: PasswordHasher,
+    private val proof: AccountProof,
     private val limits: RateLimits,
     private val reset: AccountReset,
     private val accessTokens: AccessTokens,
@@ -79,12 +83,12 @@ class AccountController(
     )
     @ApiResponse(
         responseCode = "400",
-        description = "The password is missing",
+        description = "The password is missing, with no Google token in its place",
         content = [Content(mediaType = PROBLEM, schema = Schema(implementation = ProblemShape::class))],
     )
     @ApiResponse(
         responseCode = "401",
-        description = "No access token, or the password is wrong",
+        description = "No access token, or the password or the Google token is wrong",
         content = [Content(mediaType = PROBLEM, schema = Schema(implementation = ProblemShape::class))],
     )
     @ApiResponse(
@@ -93,17 +97,13 @@ class AccountController(
         content = [Content(mediaType = PROBLEM, schema = Schema(implementation = ProblemShape::class))],
     )
     fun delete(@AuthenticationPrincipal jwt: Jwt, @RequestBody request: DeleteAccountRequest): ResponseEntity<*> {
-        val password = request.password ?: return Problems.invalid(mapOf("password" to "missing"))
+        if (request.password == null && request.googleIdToken == null) {
+            return Problems.invalid(mapOf("password" to "missing"))
+        }
         val userId = UUID.fromString(jwt.subject)
-        // Counted before the hash: a stolen access token gets 5 guesses in 15 minutes, not one per request.
-        val wait = limits.take(Limit.DELETE_ACCOUNT, userId.toString())
-        return when {
-            wait != null -> Problems.tooManyTries(wait)
-            !passwordMatches(userId, password) -> Problems.wrongPassword()
-            else -> {
-                accounts.delete(userId)
-                ResponseEntity.noContent().build<Unit>()
-            }
+        return refusal(userId, request.password, request.googleIdToken) ?: run {
+            accounts.delete(userId)
+            ResponseEntity.noContent().build<Unit>()
         }
     }
 
@@ -123,7 +123,7 @@ class AccountController(
     )
     @ApiResponse(
         responseCode = "401",
-        description = "No access token, or the password is wrong",
+        description = "No access token, or the password or the Google token is wrong",
         content = [Content(mediaType = PROBLEM, schema = Schema(implementation = ProblemShape::class))],
     )
     @ApiResponse(
@@ -134,17 +134,27 @@ class AccountController(
     )
     fun reset(@AuthenticationPrincipal jwt: Jwt, @RequestBody request: ResetAccountRequest): ResponseEntity<*> {
         val problems = buildMap {
-            if (request.password == null) put("password", "missing")
+            if (request.password == null && request.googleIdToken == null) put("password", "missing")
             putAll(RegisterRules.profileProblems(request.profile))
         }
         if (problems.isNotEmpty()) return Problems.invalid(problems)
         val userId = UUID.fromString(jwt.subject)
-        // Delete's limit: a stolen access token gets 5 guesses in 15 minutes across both routes.
+        return refusal(userId, request.password, request.googleIdToken)
+            ?: startOver(userId, PhoneProfile.of(checkNotNull(request.profile)))
+    }
+
+    /**
+     * Why the player hasn't shown it's still them, or null when they have. A Google token stands in
+     * for the password. The try is counted first: a stolen access token gets 5 in 15 minutes, across
+     * delete and the reset and both kinds of proof.
+     */
+    private fun refusal(userId: UUID, password: String?, googleIdToken: String?): ResponseEntity<*>? {
         val wait = limits.take(Limit.DELETE_ACCOUNT, userId.toString())
         return when {
             wait != null -> Problems.tooManyTries(wait)
-            !passwordMatches(userId, checkNotNull(request.password)) -> Problems.wrongPassword()
-            else -> startOver(userId, PhoneProfile.of(checkNotNull(request.profile)))
+            googleIdToken != null -> if (proof.byGoogle(userId, googleIdToken)) null else GoogleProblems.signInAgain()
+            proof.byPassword(userId, checkNotNull(password)) -> null
+            else -> Problems.wrongPassword()
         }
     }
 
@@ -164,12 +174,6 @@ class AccountController(
                     profileUpdatedAt = done.profileUpdatedAt,
                 ),
             )
-    }
-
-    private fun passwordMatches(userId: UUID, password: String): Boolean {
-        val hash = accounts.passwordHash(userId) ?: return false
-        val possible = password.codePointCount(0, password.length) <= RegisterRules.MAX_PASSWORD
-        return possible && hasher.matches(password, hash)
     }
 
     private companion object {

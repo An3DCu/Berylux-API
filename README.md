@@ -12,7 +12,7 @@ Berylux hands you a few challenges every day and keeps score of the ones you clo
 
 The phone stays the source of what you did. The server is the source of what it's worth. Cases get their ids on the phone. They can be made offline and synced later. The server counts Lux from the cases themselves, with the app's rules, and never takes a total from the phone.
 
-This is a work in progress. Version 0.3 adds sync and the weekly board: a pull and a push, each player's Lux, rank and streak counted on the server, and the week's top 50. Google sign-in comes next ([roadmap](#roadmap)).
+This is a work in progress. Version 0.3 adds sync and the weekly board: a pull and a push, each player's Lux, rank and streak counted on the server, and the week's top 50. Google sign-in is built, and comes with the next version ([roadmap](#roadmap)).
 
 ## Features in api-v0.3
 
@@ -21,7 +21,7 @@ This is a work in progress. Version 0.3 adds sync and the weekly board: a pull a
 - **Sync:** a pull of every change since a cursor, and a push of up to 100 changes, each answered on its own. A batch sent again with its key changes nothing.
 - **Counted on the server:** each player's Lux, rank and streak, from their own cases by the app's rules, with every pull.
 - **Weekly board:** the top 50 players who opted in, in the viewer's week, and your own row.
-- **Rate limits:** on register, log in, refresh, the delete password, sync and the board, per address and per account.
+- **Rate limits:** on register, log in, Google sign-in, refresh, the delete password, sync and the board, per address and per account.
 - **Database:** PostgreSQL, built only through Flyway migrations.
 - **Challenges:** the app's 56 built-in challenges, loaded from the same [`challenges.json`](src/main/resources/seed/challenges.json) with the same ids.
 - **Closed by default:** every route needs a signed-in player unless it's named in [`SecurityConfig`](src/main/kotlin/com/anadcurukovic/berylux/api/security/SecurityConfig.kt).
@@ -38,10 +38,11 @@ The full spec is [`docs/openapi.yaml`](docs/openapi.yaml).
 | GET | `/swagger-ui.html`, `/v3/api-docs` | No | The API docs, only when running locally. 404 anywhere else |
 | POST | `/auth/register` | No | Makes an account with the guest's profile and signs in. A taken email can't be used |
 | POST | `/auth/login` | No | Trades an email and a password for a pair of tokens |
+| POST | `/auth/google` | No | Signs in with a Google ID token. The first time, it makes the account from the phone's profile. Closed unless the server has a Google client ID |
 | POST | `/auth/refresh` | No | Trades a refresh token for the next pair. The one sent stops working |
 | POST | `/auth/logout` | Yes | Ends this phone's chain of refresh tokens |
-| DELETE | `/account` | Yes | Deletes the account and everything in it, after the password again |
-| POST | `/account/reset` | Yes | Starts the account's file over from this phone, after the password again. Every other phone is signed out |
+| DELETE | `/account` | Yes | Deletes the account and everything in it, after the password or Google again |
+| POST | `/account/reset` | Yes | Starts the account's file over from this phone, after the password or Google again. Every other phone is signed out |
 | GET | `/sync` | Yes | The player's changes since a cursor, oldest first, 500 at a time, with their Lux, rank and streak. Also when the account's file started, and whether it holds anything |
 | POST | `/sync` | Yes | Up to 100 changes from the phone, each checked and answered on its own |
 | GET | `/leaderboard` | Yes | This week's top 50 players on the board, and your own row |
@@ -50,7 +51,7 @@ Every other route answers 401.
 
 ## Security
 
-Nobody can reach the API without signing in, except where a route is named open. Today that's the health check, register, log in, refresh, and the docs when running locally.
+Nobody can reach the API without signing in, except where a route is named open. Today that's the health check, register, log in, refresh, Google sign-in when the server has a client ID, and the docs when running locally.
 
 - A closed route answers 401, and one that doesn't exist answers the same. Nobody learns which routes are there.
 - Errors never carry a stack trace, an exception name, a message or SQL.
@@ -76,7 +77,7 @@ Nobody can reach the API without signing in, except where a route is named open.
 - The API won't start without a signing secret of at least 32 random bytes.
 - Refresh tokens are 32 random bytes, stored only as their SHA-256, and last 30 days.
 - Each refresh replaces the refresh token. An old one that comes back ends its whole chain, and that phone signs in again.
-- Log in gives the same answer for a wrong password and an unknown email, in the same time.
+- Log in gives the same answer for a wrong password, an unknown email and a Google account's email. Each costs one password hash.
 - Answers with tokens are never kept by caches.
 
 The sign-in routes are rate limited per address or email, and the signed-in ones per account. Each window starts at the first try, and too many tries answer 429 with `Retry-After` in seconds.
@@ -85,23 +86,34 @@ The sign-in routes are rate limited per address or email, and the signed-in ones
 |---|---|---|
 | `POST /auth/register` | 3 an hour, 10 a day | — |
 | `POST /auth/login` | 5 a minute, 20 an hour | 5 tries in 15 minutes, whether or not the email has an account |
+| `POST /auth/google` | 5 a minute, 20 an hour | — |
 | `POST /auth/refresh` | 10 a minute | — |
-| `DELETE /account` and `POST /account/reset` | — | 5 password tries in 15 minutes, for both together |
+| `DELETE /account` and `POST /account/reset` | — | 5 tries in 15 minutes, passwords and Google tokens, for both together |
 | `GET /sync` | — | 60 a minute |
 | `POST /sync` | — | 30 a minute, 500 a day |
 | `GET /leaderboard` | — | 30 a minute |
 
 The limits are kept in memory, in caches of at most 50,000 addresses or emails each. A flood of new addresses can't fill the memory. The address is the connection's own: behind a reverse proxy, the proxy's forwarded address will have to be trusted first.
 
-Deleting an account asks for the password again. A stolen access token alone can't delete anything, and gets 5 guesses at the password in 15 minutes. The account and everything in it go in one statement, through the foreign keys' cascades. Every signed-in request checks the account still exists: a deleted account's access token stops at once, not 15 minutes later.
+Google sign-in takes an ID token the phone got from Google. The API checks it itself:
 
-Starting an account over from a phone asks for the password again too, on the same 5 tries. The account's cases, own challenges and commendations are deleted. Each delete is logged for the account's other phones. The profile becomes the phone's, off the board. Every other phone is signed out at once. Their refresh tokens are revoked. The same check refuses an access token issued before the reset. The phone that reset gets a fresh pair, with when the new file started and the profile's new time.
+- The signature is checked with Google's public keys. Only RS256 is taken.
+- The token has to come from Google, be made for this app alone, and not have run out.
+- Google has to have verified the email.
+- Each token is accepted once. The SHA-256 of what Google signed is kept until the token has run out.
+- An account is known by Google's id for the person, never by the email. An address can change hands.
+- An email with a password account is refused. Register doesn't check who owns an email. Joining the two would leave whoever registered it first a way in.
+- The keys come from `www.googleapis.com`, the only outside address the API calls. It asks when a token needs them, and only so often. When Google can't be reached and no keys are held, the answer is 503.
+
+Deleting an account asks for the password again. A Google account has none, and a fresh Google token takes its place. A stolen access token alone can't delete anything, and gets 5 guesses at the password in 15 minutes. The account and everything in it go in one statement, through the foreign keys' cascades. Every signed-in request checks the account still exists: a deleted account's access token stops at once, not 15 minutes later.
+
+Starting an account over from a phone asks for the same proof, on the same 5 tries. The account's cases, own challenges and commendations are deleted. Each delete is logged for the account's other phones. The profile becomes the phone's, off the board. Every other phone is signed out at once. Their refresh tokens are revoked. The same check refuses an access token issued before the reset. The phone that reset gets a fresh pair, with when the new file started and the profile's new time.
 
 Every pull says when the account's file started: at register, then again at each reset. A phone that sees a different start than the one it kept knows another phone started the file over. Every pull also says whether the account holds a case, an own challenge not deleted, or a commendation. Both come from one lookup by the account's id.
 
 ## Database
 
-Nine tables. Every change goes through a migration in [`db/migration`](src/main/resources/db/migration). The columns are in [`docs/erd.md`](docs/erd.md).
+Ten tables. Every change goes through a migration in [`db/migration`](src/main/resources/db/migration). The columns are in [`docs/erd.md`](docs/erd.md).
 
 ```mermaid
 erDiagram
@@ -120,6 +132,7 @@ erDiagram
 - **cases:** each names one challenge, built-in or the player's own. A closed case has the day it was closed on.
 - **sync_changes:** the change log a phone reads from its last cursor.
 - **sync_batches:** each push's key and the answer it got, kept 30 days. A batch sent again gets the same answer.
+- **used_google_tokens:** the SHA-256 of each Google token that was used, until it runs out. It names no account.
 
 ## Tech stack
 
@@ -155,8 +168,8 @@ flowchart LR
 
 ```text
 src/main/kotlin/com/anadcurukovic/berylux/api/
-  account/             register, log in, refresh, log out, delete
-  security/            the open routes, tokens, password hashing, rate limits
+  account/             register, log in, Google sign-in, refresh, log out, delete, reset
+  security/            the open routes, tokens, Google's keys, password hashing, rate limits
   board/               the weekly leaderboard and what it believes
   stats/               Lux, ranks and streaks, by the app's rules
   sync/                the change log, the pull, the push and its rules
@@ -197,6 +210,7 @@ Open `.env` and fill in the password and the signing secret:
 | `POSTGRES_USER` | The database user | Keep `berylux` |
 | `POSTGRES_PASSWORD` | The database password | Any long random string. Only this machine's PostgreSQL uses it |
 | `BERYLUX_TOKEN_SECRET` | Signs access tokens | 32 random bytes in Base64, from the command below |
+| `BERYLUX_GOOGLE_CLIENT_ID` | Turns on Google sign-in | Optional. A Web client's ID from the Google Cloud Console, not its secret |
 
 Make the signing secret with:
 
@@ -256,7 +270,8 @@ The same command CI runs. Testcontainers starts its own PostgreSQL 18 for the te
 ## Limitations
 
 - Names on the board aren't checked by anyone. A player sees what another typed.
-- The app signs in, but doesn't sync yet.
+- The app can't sign in with Google yet. It reaches the API from debug builds only.
+- Google checked an address outside Gmail at some point, and it may have a new owner since. The first Google account to use it here keeps it.
 - The server trusts the times and the daily flag a phone sends. A backdated close can lengthen a streak. On the board, the caps bound what it can win.
 - No email verification and no password reset: they need a mail service.
 - Not hosted. It runs on your own machine.

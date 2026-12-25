@@ -57,6 +57,14 @@ class RateLimitTest(@Autowired private val mvc: MockMvc) {
     }
 
     @Test
+    fun `Google sign-in takes 5 tries a minute from one address, counted apart from log in`() {
+        val address = TestAddresses.fresh()
+        repeat(5) { post("/auth/google", "{}", address).andExpect { status { isBadRequest() } } }
+        post("/auth/google", "{}", address).isTooManyTries(longestWaitSeconds = 60)
+        login(freshEmail(), address).andExpect { status { isUnauthorized() } }
+    }
+
+    @Test
     fun `log in takes 5 tries per email in 15 minutes, from any number of addresses`() {
         val email = freshEmail()
         repeat(5) { login(email, TestAddresses.fresh()).andExpect { status { isUnauthorized() } } }

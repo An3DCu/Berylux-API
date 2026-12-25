@@ -44,6 +44,18 @@ class RateLimitsTest {
     }
 
     @Test
+    fun `one address signs in with Google 5 times a minute and 20 an hour`() {
+        // 5 at each of 0, 1, 2 and 3 minutes make 20.
+        for (minute in 0..3) {
+            time.at(60.0 * minute)
+            takeAll(Limit.GOOGLE_SIGN_IN, "a", 5)
+        }
+        time.at(240.0)
+        // The minute is new, the hour has none left: the wait runs to 1 hour, 3,600 - 240 seconds.
+        assertEquals(3_360, limits.take(Limit.GOOGLE_SIGN_IN, "a"))
+    }
+
+    @Test
     fun `an account reads the board 30 times a minute`() {
         takeAll(Limit.LEADERBOARD, "a", 30)
         assertEquals(60, limits.take(Limit.LEADERBOARD, "a"))

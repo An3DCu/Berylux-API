@@ -24,13 +24,19 @@ enum class Limit(val windows: List<Pair<Long, Duration>>) {
     /** Per address: one machine trying many emails. */
     LOGIN_ADDRESS(listOf(5L to Duration.ofMinutes(1), 20L to Duration.ofHours(1))),
 
+    /** Per address, on log in's numbers but counted apart from it. */
+    GOOGLE_SIGN_IN(listOf(5L to Duration.ofMinutes(1), 20L to Duration.ofHours(1))),
+
     /** Per email, from anywhere: many machines guessing one password. Counted for unknown emails too. */
     LOGIN_EMAIL(listOf(5L to Duration.ofMinutes(15))),
 
     /** Per address. A phone refreshes once every 15 minutes. */
     REFRESH(listOf(10L to Duration.ofMinutes(1))),
 
-    /** Per account, delete and reset together: a stolen access token can't be used to guess the password. */
+    /**
+     * Per account, delete and reset together: a stolen access token can't be used to guess the
+     * password. A Google token in its place counts too.
+     */
     DELETE_ACCOUNT(listOf(5L to Duration.ofMinutes(15))),
 
     /** Per account. A phone pulls when it opens and after it pushes. */

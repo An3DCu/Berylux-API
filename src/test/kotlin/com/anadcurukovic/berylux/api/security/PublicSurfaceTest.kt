@@ -25,13 +25,14 @@ import kotlin.test.assertEquals
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestDatabase::class)
-class PublicSurfaceTest(@Autowired private val mvc: MockMvc) {
+class PublicSurfaceTest(@Autowired private val mvc: MockMvc, @Autowired private val google: GoogleClient) {
     /** A route that reads a body, the field it names first when the body is empty, and its size limit. */
     private data class BodyRoute(val method: HttpMethod, val path: String, val field: String, val limit: Int = 8 * 1024)
 
     private val bodyRoutes = listOf(
         BodyRoute(HttpMethod.POST, "/auth/register", "email"),
         BodyRoute(HttpMethod.POST, "/auth/login", "email"),
+        BodyRoute(HttpMethod.POST, "/auth/google", "idToken"),
         BodyRoute(HttpMethod.POST, "/auth/refresh", "refreshToken"),
         BodyRoute(HttpMethod.POST, "/auth/logout", "refreshToken"),
         BodyRoute(HttpMethod.DELETE, "/account", "password"),
@@ -68,6 +69,8 @@ class PublicSurfaceTest(@Autowired private val mvc: MockMvc) {
             ),
             SecurityConfig.OPEN,
         )
+        // One more with a Google client ID, as the tests have. GoogleOffTest has a server without.
+        assertEquals(SecurityConfig.OPEN + (HttpMethod.POST to "/auth/google"), SecurityConfig.open(google))
     }
 
     @Test

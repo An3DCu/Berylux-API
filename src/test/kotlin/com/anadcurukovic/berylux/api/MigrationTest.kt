@@ -12,14 +12,14 @@ import java.util.UUID
 import javax.sql.DataSource
 import kotlin.test.assertEquals
 
-/** A migration run on rows made before it, in a schema of its own beside the tests' database. */
+/** Migrations run on rows made before them, in a schema of its own beside the tests' database. */
 @SpringBootTest
 @Import(TestDatabase::class)
 class MigrationTest(
     @Autowired private val dataSource: DataSource,
     @Autowired private val jdbc: JdbcClient,
 ) {
-    private val schema = "before_v8"
+    private val schema = "older"
 
     private fun flyway(target: String) = Flyway.configure()
         .dataSource(dataSource)
@@ -53,5 +53,22 @@ class MigrationTest(
             .query { rs, _ -> rs.getObject(1, OffsetDateTime::class.java).toInstant() }
             .single()
         assertEquals(made.toInstant(), started)
+    }
+
+    @Test
+    fun `an account from before V9 keeps its password, and has no Google account`() {
+        flyway("8").migrate()
+        val id = UUID.randomUUID()
+        jdbc.sql("insert into $schema.users (id, email, password_hash) values (:id, 'old@example.com', 'x')")
+            .param("id", id)
+            .update()
+
+        flyway("9").migrate()
+
+        val waysIn = jdbc.sql("select password_hash, google_sub from $schema.users where id = :id")
+            .param("id", id)
+            .query { rs, _ -> rs.getString(1) to rs.getString(2) }
+            .single()
+        assertEquals("x" to null, waysIn)
     }
 }

@@ -11,7 +11,9 @@ data class NewAccount(
     val pickSeed: Long,
     val timeZone: String,
     val dayStartHour: Int,
-)
+) {
+    val profile: PhoneProfile get() = PhoneProfile(name, sigilSeed, pickSeed, timeZone, dayStartHour)
+}
 
 /** Either a [NewAccount] or, for each field that's wrong, what's wrong with it. */
 sealed interface Checked {
@@ -56,7 +58,10 @@ object RegisterRules {
         )
     }
 
-    /** Each missing or wrong field of a profile from a phone, named under `profile.`. Register and reset share it. */
+    /**
+     * Each missing or wrong field of a profile from a phone, named under `profile.`. Register,
+     * Google sign-in and reset share it.
+     */
     fun profileProblems(profile: ProfileFields?): Map<String, String> = buildMap {
         if (profile == null) {
             put("profile", MISSING)
@@ -135,7 +140,7 @@ object RegisterRules {
     private const val TOO_LONG = "too_long"
 }
 
-/** A phone's profile, checked: what register and reset store. */
+/** A phone's profile, checked: what register, a first Google sign-in and reset store. */
 data class PhoneProfile(
     val name: String,
     val sigilSeed: Long,

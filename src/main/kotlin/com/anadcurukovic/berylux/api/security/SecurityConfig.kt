@@ -12,14 +12,14 @@ import org.springframework.security.provisioning.InMemoryUserDetailsManager
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.authentication.HttpStatusEntryPoint
 
-/** Closed by default: every route needs a signed-in player unless it's in [OPEN]. */
+/** Closed by default: every route needs a signed-in player unless it's in [open]. */
 @Configuration
-class SecurityConfig {
+class SecurityConfig(private val google: GoogleClient) {
     @Bean
     fun filterChain(http: HttpSecurity): SecurityFilterChain =
         http
             .authorizeHttpRequests { routes ->
-                OPEN.forEach { (method, path) -> routes.requestMatchers(method, path).permitAll() }
+                open(google).forEach { (method, path) -> routes.requestMatchers(method, path).permitAll() }
                 // Spring's own forward to render an error. Without it a missing page would answer 401, not 404.
                 routes.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 routes.anyRequest().authenticated()
@@ -56,5 +56,11 @@ class SecurityConfig {
             HttpMethod.GET to "/swagger-ui.html",
             HttpMethod.GET to "/swagger-ui/**",
         )
+
+        /** Open only when the server has a Google client ID. */
+        val OPEN_WITH_GOOGLE: Pair<HttpMethod, String> = HttpMethod.POST to "/auth/google"
+
+        fun open(google: GoogleClient): List<Pair<HttpMethod, String>> =
+            if (google.id == null) OPEN else OPEN + OPEN_WITH_GOOGLE
     }
 }
