@@ -5,6 +5,8 @@ spring:
 # Signs access tokens. From the environment only. The API won't start without it (SigningKey).
 berylux:
   token-secret: ${BERYLUX_TOKEN_SECRET:}
+  # The app's Web client ID from Google Cloud. Without one, Google sign-in is off (GoogleClient).
+  google-client-id: ${BERYLUX_GOOGLE_CLIENT_ID:}
 
 # Only the health check is open. It says UP or DOWN and nothing about the server.
 management:

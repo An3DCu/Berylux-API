@@ -5,6 +5,7 @@ import com.anadcurukovic.berylux.api.sync.SyncLog
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import org.springframework.transaction.annotation.Transactional
+import java.sql.Types
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.UUID
@@ -18,12 +19,24 @@ class Accounts(private val jdbc: JdbcClient, private val sync: SyncLog) {
      * from the unique key on `users.email`.
      */
     @Transactional
-    fun create(account: NewAccount, passwordHash: String): UUID {
+    fun create(account: NewAccount, passwordHash: String): UUID =
+        add(account.email, passwordHash, googleSubject = null, account.profile)
+
+    /**
+     * The same for a Google account, which has no password. [subject] is Google's id for the person.
+     * A taken email or a [subject] that has an account throws DuplicateKeyException.
+     */
+    @Transactional
+    fun createWithGoogle(email: String, subject: String, profile: PhoneProfile): UUID =
+        add(email, passwordHash = null, subject, profile)
+
+    private fun add(email: String, passwordHash: String?, googleSubject: String?, profile: PhoneProfile): UUID {
         val id = UUID.randomUUID()
-        jdbc.sql("insert into users (id, email, password_hash) values (:id, :email, :hash)")
+        jdbc.sql("insert into users (id, email, password_hash, google_sub) values (:id, :email, :hash, :google)")
             .param("id", id)
-            .param("email", account.email)
-            .param("hash", passwordHash)
+            .param("email", email)
+            .param("hash", passwordHash, Types.VARCHAR)
+            .param("google", googleSubject, Types.VARCHAR)
             .update()
         jdbc.sql(
             """
@@ -32,17 +45,33 @@ class Accounts(private val jdbc: JdbcClient, private val sync: SyncLog) {
             """,
         )
             .param("id", id)
-            .param("name", account.name)
-            .param("sigilSeed", account.sigilSeed)
-            .param("pickSeed", account.pickSeed)
-            .param("timeZone", account.timeZone)
-            .param("dayStartHour", account.dayStartHour)
+            .param("name", profile.name)
+            .param("sigilSeed", profile.sigilSeed)
+            .param("pickSeed", profile.pickSeed)
+            .param("timeZone", profile.timeZone)
+            .param("dayStartHour", profile.dayStartHour)
             .update()
         sync.record(id, SyncKind.PROFILE, id.toString())
         return id
     }
 
-    /** The password hash of the account with this id, if it still exists. */
+    /** The account of the person Google knows as [subject], if they have one. */
+    fun withGoogle(subject: String): UUID? =
+        jdbc.sql("select id from users where google_sub = :google")
+            .param("google", subject)
+            .query(UUID::class.java)
+            .optional()
+            .orElse(null)
+
+    /** Google's id for the person with this account, or null for a password account. */
+    fun googleSubject(userId: UUID): String? =
+        jdbc.sql("select google_sub from users where id = :id")
+            .param("id", userId)
+            .query(String::class.java)
+            .optional()
+            .orElse(null)
+
+    /** The password hash of the account with this id. Null for a Google account, or one that's gone. */
     fun passwordHash(userId: UUID): String? =
         jdbc.sql("select password_hash from users where id = :id")
             .param("id", userId)
@@ -76,7 +105,7 @@ class Accounts(private val jdbc: JdbcClient, private val sync: SyncLog) {
         jdbc.sql("delete from users where id = :id").param("id", userId).update()
     }
 
-    /** The account's id and password hash, for log in. */
+    /** The account's id and password hash, for log in. A Google account has no hash. */
     fun credentials(email: String): Credentials? =
         jdbc.sql("select id, password_hash from users where email = :email")
             .param("email", email)
@@ -85,4 +114,4 @@ class Accounts(private val jdbc: JdbcClient, private val sync: SyncLog) {
             .orElse(null)
 }
 
-data class Credentials(val userId: UUID, val passwordHash: String)
+data class Credentials(val userId: UUID, val passwordHash: String?)

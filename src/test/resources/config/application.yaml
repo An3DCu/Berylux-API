@@ -1,3 +1,5 @@
 # A signing secret for the tests only: 32 bytes, all zero, never used outside them.
 berylux:
   token-secret: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+  # Turns Google sign-in on in the tests. No such client exists at Google.
+  google-client-id: test-client.apps.googleusercontent.com

@@ -49,7 +49,7 @@ object Problems {
             .body(problem)
     }
 
-    private fun answer(status: HttpStatus, title: String): ResponseEntity<ProblemDetail> =
+    internal fun answer(status: HttpStatus, title: String): ResponseEntity<ProblemDetail> =
         ResponseEntity.status(status).body(ProblemDetail.forStatus(status).apply { this.title = title })
 }
 
@@ -63,7 +63,7 @@ data class ProblemShape(
     @field:Schema(example = "400") val status: Int,
     @field:Schema(description = "The path that was called") val instance: String?,
     @field:Schema(
-        description = "Only on a 400: each wrong field and what's wrong with it",
+        description = "On a 400, and on Google sign-in's 409: each wrong field and what's wrong with it",
         example = """{"password": "too_short", "profile.dayStartHour": "out_of_range"}""",
     )
     val problems: Map<String, String>?,

@@ -39,6 +39,7 @@ class RateLimitFilter(private val limits: RateLimits) : OncePerRequestFilter() {
         val ROUTES = mapOf(
             HttpMethod.POST.name() to "/auth/register" to Limit.REGISTER,
             HttpMethod.POST.name() to "/auth/login" to Limit.LOGIN_ADDRESS,
+            HttpMethod.POST.name() to "/auth/google" to Limit.GOOGLE_SIGN_IN,
             HttpMethod.POST.name() to "/auth/refresh" to Limit.REFRESH,
         )
     }

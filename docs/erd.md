@@ -18,6 +18,7 @@ erDiagram
         uuid id PK
         text email UK
         text password_hash
+        text google_sub UK
         timestamptz created_at
         timestamptz tokens_from
         timestamptz file_started_at
@@ -93,11 +94,17 @@ erDiagram
         text answer
         timestamptz created_at
     }
+    used_google_tokens {
+        text token_hash PK
+        timestamptz keep_until
+    }
 ```
 
 ## The rules in the schema
 
 - **One profile per account.** Its time zone and the hour the day starts make game days on the server what they are on the phone. A new start hour waits in `next_day_start_hour` until `next_hour_from`, as in the app.
+- **An account has one way in**, a password or Google, and a check keeps it to one. `users.google_sub` is Google's id for the person. No two accounts share one.
+- **`used_google_tokens`** holds the SHA-256 of each Google token that was used. Its key lets a token through once. A row goes when its token has run out. It points at no account: a token is spent even when the sign-in is refused.
 - **Ids a phone creates are UUIDs.** Cases and the player's own challenges get their id on the phone, offline, and the server keeps it.
 - **Built-in challenges** come from the app's own `challenges.json`, copied to [`src/main/resources/seed`](../src/main/resources/seed) and loaded by the migration `V2__Load_challenges`, with the same ids. The server needs each one's difficulty to count Lux.
 - **A case is about one challenge**, a built-in one or the player's own, never both. A closed case has the game day it was closed on, and only a closed case has one.
