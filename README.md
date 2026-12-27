@@ -292,7 +292,7 @@ The same command CI runs. Testcontainers starts its own PostgreSQL 18 for the te
 - The server side of [Berylux](https://github.com/An3DCu/Berylux), which started as a university project at IBU (International Burch University) and was rebuilt from scratch afterwards.
 - The challenges were written for the app.
 - Libraries are used under their own licenses, mostly Apache 2.0.
-- License: Apache 2.0. See [LICENSE](LICENSE).
+- License: Apache 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 ## Contact
 
